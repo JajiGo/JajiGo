@@ -42,13 +42,19 @@ module.exports = function identity({ app, db, requireAuth, requireRole, wrap, va
     const { error } = await db.from('user_identity').insert({ profile_id: userId, id_type: p.type, id_hash: p.hash, id_last4: p.last4, id_encrypted: p.encrypted });
     if (error) throw fail(error.code === '23505' ? 409 : 500, error.code === '23505' ? 'This ID is already registered to another account.' : 'Could not save the ID number.');
   }
-  app.locals.identity = { configured, prepare, ensureUnique, save, labels: LABEL };
+  // national ID numbers are only asked for when the admin switches "require_national_id" on (it is off by default)
+  async function required() {
+    if (!configured) return false;
+    const { data } = await db.from('platform_settings').select('value').eq('key', 'require_national_id').maybeSingle();
+    return !!data && (data.value === true || data.value === 'true');
+  }
+  app.locals.identity = { configured, required, prepare, ensureUnique, save, labels: LABEL };
 
-  app.get('/api/identity/config', (req, res) => res.json({ required: configured, types: Object.keys(LABEL).map((k) => ({ id: k, label: LABEL[k] })) }));
+  app.get('/api/identity/config', wrap(async (req, res) => res.json({ required: await required(), types: Object.keys(LABEL).map((k) => ({ id: k, label: LABEL[k] })) })));
 
   app.get('/api/identity/mine', requireAuth, wrap(async (req, res) => {
     const { data } = await db.from('user_identity').select('id_type, id_last4').eq('profile_id', req.user.id).maybeSingle();
-    res.json({ configured, on_file: !!data, type: data ? data.id_type : null, label: data ? LABEL[data.id_type] : null, last4: data ? data.id_last4 : null });
+    res.json({ configured, enabled: await required(), on_file: !!data, type: data ? data.id_type : null, label: data ? LABEL[data.id_type] : null, last4: data ? data.id_last4 : null });
   }));
 
   // add an ID number (once; changes go through JajiGo support)

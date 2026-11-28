@@ -67,7 +67,7 @@ app.post('/api/auth/signup', authLimiter, wrap(async (req, res) => {
   // every new account must give an ID number (checked, encrypted and duplicate-checked before the account is created)
   const idn = app.locals.identity;
   let idp = null;
-  if (idn && idn.configured) {
+  if (idn && idn.configured && (await idn.required())) {
     if (!b.id_type || !b.id_number) return res.status(400).json({ error: 'Please choose your ID type and enter your ID number.' });
     idp = idn.prepare(b.id_type, b.id_number);
     await idn.ensureUnique(idp.hash);
@@ -103,8 +103,8 @@ app.post('/api/auth/refresh', authLimiter, wrap(async (req, res) => {
 }));
 
 app.get('/api/me', requireAuth, wrap(async (req, res) => {
-  const { data: businesses } = await db.from('businesses').select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified').eq('owner_id', req.user.id);
-  res.json({ user: { id: req.user.id, email: req.user.email, full_name: req.user.full_name, phone: req.user.phone, role: req.user.role }, businesses: businesses || [] });
+  const { data: businesses } = await db.from('businesses').select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified, public_id').eq('owner_id', req.user.id);
+  res.json({ user: { id: req.user.id, email: req.user.email, full_name: req.user.full_name, phone: req.user.phone, role: req.user.role, public_id: req.user.public_id }, businesses: businesses || [] });
 }));
 
 // Register a Shopping seller OR a Services provider (separate records, separate approval)
@@ -170,6 +170,8 @@ require('./shopping')({ app, db, requireAuth, requireRole, wrap, validate, audit
 require('./reviews')({ app, db, requireAuth, requireRole, wrap, validate, SUPABASE_URL });
 require('./services')({ app, db, requireAuth, requireRole, wrap, validate, SUPABASE_URL });
 require('./identity')({ app, db, requireAuth, requireRole, wrap, validate });   // ID numbers. ID photo uploads are switched off for now: verification.js is not loaded
+require('./servicereviews')({ app, db, requireAuth, requireRole, wrap, validate, SUPABASE_URL });
+require('./complaints')({ app, db, requireAuth, requireRole, wrap, validate });
 
 // ---------- Website (the app screens) ----------
 app.use(express.static(require('path').join(__dirname, 'public')));

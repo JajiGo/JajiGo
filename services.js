@@ -12,6 +12,8 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   const OPEN = ['requested', 'quoted', 'accepted', 'provider_on_the_way', 'in_progress'];
   const SHOWN = ['accepted', 'provider_on_the_way', 'in_progress', 'completed'];          // contact details are shared only from here
   const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  async function natIdRequired() { const { data } = await db.from('platform_settings').select('value').eq('key', 'require_national_id').maybeSingle(); return !!data && (data.value === true || data.value === 'true'); }
+  const homeOk = (b, req) => !!b.on_site_service && (!req || !!b.id_verified);
   const lagos = (iso) => { const d = new Date(new Date(iso).getTime() + 3600000); return { weekday: d.getUTCDay(), time: d.toISOString().slice(11, 16), day: d.toISOString().slice(0, 10) }; };
   const log = (actor_id, action, entity, entity_id, details) => db.from('financial_audit_log').insert({ actor_id, action, entity, entity_id: String(entity_id), details });
 
@@ -23,14 +25,15 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/services/providers', wrap(async (req, res) => {
-    let q = db.from('businesses').select('id, name, description, address, logo_url, on_site_service, id_verified, custom_type, business_type_id, provider_business_types(name), service_listings(price_kobo, quote_required, is_active)')
+    let q = db.from('businesses').select('id, name, description, address, logo_url, on_site_service, id_verified, public_id, custom_type, business_type_id, provider_business_types(name), service_listings(price_kobo, quote_required, is_active)')
       .eq('marketplace', 'services').eq('verification', 'approved').limit(60);
     if (req.query.type) q = q.eq('business_type_id', Number(req.query.type));
     if (req.query.q) q = q.ilike('name', `%${String(req.query.q).replace(/[%_,()]/g, ' ').trim()}%`);
     const { data } = await q;
+    const natReq = await natIdRequired();
     res.json({ providers: (data || []).map((b) => {
       const act = (b.service_listings || []).filter((s) => s.is_active), prices = act.filter((s) => s.price_kobo != null).map((s) => s.price_kobo);
-      return { id: b.id, name: b.name, description: b.description, address: b.address, logo_url: b.logo_url, on_site_service: b.on_site_service, id_verified: b.id_verified,
+      return { id: b.id, name: b.name, description: b.description, address: b.address, logo_url: b.logo_url, on_site_service: b.on_site_service, id_verified: b.id_verified, public_id: b.public_id, home_visits: homeOk(b, natReq),
         type: (b.provider_business_types && b.provider_business_types.name) || b.custom_type || 'Service', type_id: b.business_type_id,
         from_price_kobo: prices.length ? Math.min(...prices) : null, offers_quotes: act.some((s) => s.quote_required), service_count: act.length };
     }) });
@@ -38,7 +41,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
 
   app.get('/api/services/providers/:id', wrap(async (req, res) => {
     const id = uuid(req.params.id);
-    const { data: b } = await db.from('businesses').select('id, name, description, address, service_area, logo_url, cover_url, on_site_service, id_verified, custom_type, provider_business_types(name)')
+    const { data: b } = await db.from('businesses').select('id, name, description, address, service_area, logo_url, cover_url, on_site_service, id_verified, public_id, custom_type, provider_business_types(name)')
       .eq('id', id).eq('marketplace', 'services').eq('verification', 'approved').maybeSingle();
     if (!b) throw fail(404, 'Provider not found');
     const today = lagos(new Date().toISOString()).day;
@@ -48,7 +51,8 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
       db.from('provider_days_off').select('day').eq('business_id', id).gte('day', today).order('day').limit(60),
       db.from('portfolio_images').select('id, image_url, caption').eq('business_id', id).limit(12)]);
     const { provider_business_types, ...rest } = b;
-    res.json({ provider: { ...rest, type: (provider_business_types && provider_business_types.name) || b.custom_type || 'Service' },
+    const natReq = await natIdRequired();
+    res.json({ provider: { ...rest, home_visits: homeOk(b, natReq), type: (provider_business_types && provider_business_types.name) || b.custom_type || 'Service' },
       services: sv.data || [], hours: hrs.data || [], days_off: (off.data || []).map((x) => x.day), portfolio: pf.data || [] });
   }));
 
@@ -58,7 +62,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const bid = sv.businesses.id;
     const { data: hrs } = await db.from('provider_availability').select('weekday, start_time, end_time').eq('business_id', bid).order('weekday');
     const { businesses: b, ...service } = sv;
-    res.json({ service, provider: { id: b.id, name: b.name, address: b.address, on_site_service: b.on_site_service, id_verified: b.id_verified }, hours: hrs || [] });
+    res.json({ service, provider: { id: b.id, name: b.name, address: b.address, on_site_service: b.on_site_service, id_verified: b.id_verified, home_visits: homeOk(b, await natIdRequired()) }, hours: hrs || [] });
   }));
 
   // ---------- CUSTOMER BOOKINGS ----------
@@ -83,7 +87,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (!s || !s.is_active || !s.businesses || s.businesses.marketplace !== 'services' || s.businesses.verification !== 'approved') throw fail(404, 'Service not available');
     if (s.businesses.owner_id === req.user.id) throw fail(403, 'You cannot book your own service');
     if (b.at_customer_location && !s.businesses.on_site_service) throw fail(400, 'This provider does not come to the customer. Choose "at the provider".');
-    if (b.at_customer_location && !s.businesses.id_verified) throw fail(400, 'This provider has not added an ID number yet, so home visits are not available. Choose "at the provider".');
+    if (b.at_customer_location && !s.businesses.id_verified && (await natIdRequired())) throw fail(400, 'This provider has not added an ID number yet, so home visits are not available. Choose "at the provider".');
     if (b.at_customer_location && !b.location_text) throw fail(400, 'Please tell the provider where to come (area and street).');
     if (!s.quote_required && !b.scheduled_at) throw fail(400, 'Please choose a date and time.');
     if (b.scheduled_at) await checkSlot(s.business_id, b.scheduled_at);
