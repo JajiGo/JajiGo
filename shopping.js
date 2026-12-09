@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { z } = require('zod');
 
 module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, validate, audit, SUPABASE_URL }) {
-  const SHOP_FIELDS = 'id, name, description, address, logo_url, cover_url, opening_hours, offers_delivery, morning_rush_approved';
+  const SHOP_FIELDS = 'id, name, description, address, phone, logo_url, cover_url, opening_hours, offers_delivery, morning_rush_approved, business_type_id, custom_type, provider_business_types(name)';
   const PRODUCT_FIELDS = 'id, business_id, category_id, name, description, price_kobo, discount_percent, stock, is_morning_rush, product_images(image_url, sort_order)';
   const finalPrice = (p) => Math.round(p.price_kobo * (100 - (p.discount_percent || 0)) / 100);
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
@@ -37,12 +37,20 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/shopping/shops/:id', wrap(async (req, res) => {
-    const { data: shop } = await db.from('businesses').select(SHOP_FIELDS)
-      .eq('id', req.params.id).eq('marketplace', 'shopping').eq('verification', 'approved').maybeSingle();
+    const { data: shop } = await db.from('businesses').select(SHOP_FIELDS).eq('id', req.params.id).eq('marketplace', 'shopping').eq('verification', 'approved').maybeSingle();
     if (!shop) return res.status(404).json({ error: 'Shop not found' });
-    const { data: products } = await db.from('products').select(PRODUCT_FIELDS)
-      .eq('business_id', shop.id).eq('is_available', true).eq('is_approved', true);
-    res.json({ shop, products: (products || []).map((p) => ({ ...p, final_price_kobo: finalPrice(p) })) });
+    const [pr, rr, sr] = await Promise.all([
+      db.from('products').select(PRODUCT_FIELDS).eq('business_id', shop.id).eq('is_available', true).eq('is_approved', true).order('created_at', { ascending: false }),
+      db.from('reviews').select('id, rating, comment, created_at, profiles(full_name)').eq('business_id', shop.id).order('created_at', { ascending: false }).limit(30),
+      db.from('order_items').select('quantity, product_id, orders!inner(business_id, status)').eq('orders.business_id', shop.id).in('orders.status', ['delivered', 'completed']).not('product_id', 'is', null),
+    ]);
+    const products = pr.data || [], reviews = rr.data || [], soldRows = sr.data || [], sales = {};
+    soldRows.forEach((x) => { if (x.product_id) sales[x.product_id] = (sales[x.product_id] || 0) + Number(x.quantity || 0); });
+    const bestIds = Object.entries(sales).sort((a,b) => b[1]-a[1]).slice(0,6);
+    const best = products.filter(p => bestIds.some(([id]) => id === p.id)).sort((a,b) => (sales[b.id]||0)-(sales[a.id]||0)).map(p => ({ ...p, sold_count: sales[p.id], final_price_kobo: finalPrice(p) }));
+    const count = reviews.length, average = count ? Math.round(reviews.reduce((n,r)=>n+Number(r.rating||0),0)/count*10)/10 : 0;
+    const type = shop.custom_type || (Array.isArray(shop.provider_business_types) ? shop.provider_business_types[0]?.name : shop.provider_business_types?.name) || 'Local shop';
+    res.json({ shop: { ...shop, business_type: type }, products: products.map(p => ({ ...p, final_price_kobo: finalPrice(p) })), best_sellers: best, shop_reviews: { summary: { count, average }, reviews: reviews.map(r => ({ id:r.id, rating:r.rating, comment:r.comment, created_at:r.created_at, customer_name:(r.profiles?.full_name||'Customer').trim().split(/\s+/)[0] })) } });
   }));
 
   app.get('/api/shopping/products', wrap(async (req, res) => {
@@ -256,6 +264,19 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ ok: true });
   }));
 
+  app.get('/api/seller/shop', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    res.json({ shop: { id: shop.id, name: shop.name, cover_url: shop.cover_url || null } });
+  }));
+  app.patch('/api/seller/shop/banner', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const b = validate(z.object({ cover_url: z.string().url().nullable() }), req.body);
+    const allowed = b.cover_url === null || b.cover_url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/covers/${req.user.id}/`);
+    if (!allowed) throw fail(400, 'Please upload the banner through JajiGo first.');
+    const { error } = await db.from('businesses').update({ cover_url: b.cover_url }).eq('id', shop.id).eq('owner_id', req.user.id);
+    if (error) throw error;
+    res.json({ ok: true, cover_url: b.cover_url });
+  }));
   app.get('/api/seller/summary', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req.user.id);
     const { data } = await db.from('orders').select('status, total_kobo, created_at').eq('business_id', shop.id);
