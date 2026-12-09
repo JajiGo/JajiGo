@@ -216,10 +216,12 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
   // ---------- PUBLIC: star averages for product cards and shop cards ----------
   app.get('/api/ratings', wrap(async (req, res) => {
     const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 60);
-    const col = req.query.kind === 'shop' ? 'business_id' : 'product_id';
+    const isShop = req.query.kind === 'shop', col = isShop ? 'business_id' : 'product_id';
     if (!ids.every((i) => z.string().uuid().safeParse(i).success)) throw fail(400, 'Invalid id');
     if (!ids.length) return res.json({ ratings: {} });
-    const { data } = await db.from('product_reviews').select(`${col}, rating`).in(col, ids).eq('status', 'visible');
+    const source = isShop ? 'reviews' : 'product_reviews';
+    const query = isShop ? db.from(source).select(`${col}, rating`).in(col, ids) : db.from(source).select(`${col}, rating`).in(col, ids).eq('status', 'visible');
+    const { data } = await query;
     const acc = {};
     (data || []).forEach((x) => { const o = (acc[x[col]] ||= { sum: 0, count: 0 }); o.sum += x.rating; o.count++; });
     const ratings = {};
