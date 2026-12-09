@@ -183,6 +183,9 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ rating: z.number().int().min(1).max(5), comment: z.string().max(500).optional() }), req.body);
     const { data: o } = await db.from('orders').select('id, business_id, status').eq('id', req.params.id).eq('customer_id', req.user.id).maybeSingle();
     if (!o || !['delivered', 'completed'].includes(o.status)) throw fail(400, 'You can review after delivery');
+    const { data: shop } = await db.from('businesses').select('owner_id, marketplace').eq('id', o.business_id).maybeSingle();
+    if (!shop || shop.marketplace !== 'shopping') throw fail(404, 'Shopping shop not found');
+    if (shop.owner_id === req.user.id) throw fail(403, 'You cannot review your own shop');
     const { error } = await db.from('reviews').insert({ customer_id: req.user.id, business_id: o.business_id, order_id: o.id, ...b });
     if (error) throw fail(409, 'You already reviewed this order');
     res.status(201).json({ ok: true });
