@@ -41,7 +41,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     if (!shop) return res.status(404).json({ error: 'Shop not found' });
     const [pr, rr, sr] = await Promise.all([
       db.from('products').select(PRODUCT_FIELDS).eq('business_id', shop.id).eq('is_available', true).eq('is_approved', true).order('created_at', { ascending: false }),
-      db.from('reviews').select('id, rating, comment, created_at, profiles(full_name)').eq('business_id', shop.id).order('created_at', { ascending: false }).limit(30),
+      db.from('reviews').select('id, rating, comment, created_at, profiles(full_name), shop_review_photos(image_url), shop_review_replies(body, businesses(name))').eq('business_id', shop.id).eq('status', 'visible').order('created_at', { ascending: false }).limit(30),
       db.from('order_items').select('quantity, product_id, orders!inner(business_id, status)').eq('orders.business_id', shop.id).in('orders.status', ['delivered', 'completed']).not('product_id', 'is', null),
     ]);
     const products = pr.data || [], reviews = rr.data || [], soldRows = sr.data || [], sales = {};
@@ -50,7 +50,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const best = products.filter(p => bestIds.some(([id]) => id === p.id)).sort((a,b) => (sales[b.id]||0)-(sales[a.id]||0)).map(p => ({ ...p, sold_count: sales[p.id], final_price_kobo: finalPrice(p) }));
     const count = reviews.length, average = count ? Math.round(reviews.reduce((n,r)=>n+Number(r.rating||0),0)/count*10)/10 : 0;
     const type = shop.custom_type || (Array.isArray(shop.provider_business_types) ? shop.provider_business_types[0]?.name : shop.provider_business_types?.name) || 'Local shop';
-    res.json({ shop: { ...shop, business_type: type }, products: products.map(p => ({ ...p, final_price_kobo: finalPrice(p) })), best_sellers: best, shop_reviews: { summary: { count, average }, reviews: reviews.map(r => ({ id:r.id, rating:r.rating, comment:r.comment, created_at:r.created_at, customer_name:(r.profiles?.full_name||'Customer').trim().split(/\s+/)[0] })) } });
+    res.json({ shop: { ...shop, business_type: type }, products: products.map(p => ({ ...p, final_price_kobo: finalPrice(p) })), best_sellers: best, shop_reviews: { summary: { count, average }, reviews: reviews.map(r => { const reply = Array.isArray(r.shop_review_replies) ? r.shop_review_replies[0] : r.shop_review_replies; return { id:r.id, rating:r.rating, comment:r.comment, created_at:r.created_at, customer_name:(r.profiles?.full_name||'Customer').trim().split(/\s+/)[0], photos:r.shop_review_photos||[], reply:reply?{body:reply.body,shop:reply.businesses?.name}:null }; }) } });
   }));
 
   app.get('/api/shopping/products', wrap(async (req, res) => {
