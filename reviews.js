@@ -213,6 +213,120 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
     res.json({ ok: true });
   }));
 
+
+  // ---------- SHOP REVIEWS: verified shopping orders only ----------
+  async function shopReviewPhotos(urls, uid) {
+    const paths = [];
+    for (const u of urls) {
+      if (!u.startsWith(PREFIX)) throw fail(400, 'Photos must be uploaded through JajiGo');
+      const path = decodeURIComponent(u.slice(PREFIX.length));
+      if (!path.startsWith(uid + '/') || path.includes('..')) throw fail(400, 'Invalid photo');
+      const { data: used } = await db.from('shop_review_photos').select('review_id').eq('image_url', u).maybeSingle();
+      if (used) throw fail(400, 'That photo is already used');
+      const { data, error } = await db.storage.from(BUCKET).download(path);
+      if (error || !data) throw fail(400, 'Photo upload not found. Please upload it again.');
+      const buf = Buffer.from(await data.arrayBuffer());
+      const jpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const png = buf.slice(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+      const webp = buf.slice(0,4).toString() === 'RIFF' && buf.slice(8,12).toString() === 'WEBP';
+      if (buf.length > MAX_BYTES || !(jpg || png || webp)) {
+        await db.storage.from(BUCKET).remove([path]);
+        throw fail(400, 'Only real JPEG, PNG or WebP photos under 2 MB are allowed');
+      }
+      paths.push(path);
+    }
+    return paths;
+  }
+
+  app.get('/api/shopping/shops/:id/review-eligibility', requireAuth, wrap(async (req, res) => {
+    const shopId = uuid(req.params.id);
+    const { data: shop } = await db.from('businesses').select('id, owner_id').eq('id', shopId).eq('marketplace','shopping').eq('verification','approved').maybeSingle();
+    if (!shop) throw fail(404, 'Shop not found');
+    if (shop.owner_id === req.user.id) return res.json({ eligible_orders: [], own_shop: true });
+    const { data: orders, error } = await db.from('orders').select('id, created_at, status, total_kobo')
+      .eq('business_id', shopId).eq('customer_id', req.user.id).in('status', ['delivered','completed'])
+      .order('created_at', { ascending: false }).limit(30);
+    if (error) throw error;
+    const ids = (orders || []).map(o => o.id);
+    const { data: existing } = ids.length ? await db.from('reviews').select('id, order_id, rating, comment, created_at').in('order_id', ids) : { data: [] };
+    const byOrder = Object.fromEntries((existing || []).map(r => [r.order_id, r]));
+    res.json({ own_shop: false, eligible_orders: (orders || []).filter(o => !byOrder[o.id]).map(o => ({ id:o.id, created_at:o.created_at, total_kobo:o.total_kobo })),
+      my_reviews: (existing || []).map(r => ({ ...r, order_status: (orders || []).find(o => o.id === r.order_id)?.status })) });
+  }));
+
+  app.post('/api/shopping/shops/:id/reviews', requireAuth, limiter, wrap(async (req, res) => {
+    const shopId = uuid(req.params.id);
+    const b = validate(z.object({ order_id: z.string().uuid(), rating: z.number().int().min(1).max(5),
+      comment: z.string().trim().max(2000).optional(), image_urls: z.array(z.string().url()).max(3).optional() }), req.body);
+    const { data: order } = await db.from('orders').select('id, business_id, customer_id, status')
+      .eq('id', b.order_id).eq('business_id', shopId).eq('customer_id', req.user.id).maybeSingle();
+    if (!order) throw fail(404, 'Your order from this shop was not found');
+    if (!['delivered','completed'].includes(order.status)) throw fail(400, 'You can review after the order is delivered');
+    const { data: shop } = await db.from('businesses').select('id, owner_id').eq('id', shopId).eq('marketplace','shopping').single();
+    if (!shop || shop.owner_id === req.user.id) throw fail(403, 'You cannot review your own shop');
+    const urls = [...new Set(b.image_urls || [])];
+    await shopReviewPhotos(urls, req.user.id);
+    const { data: review, error } = await db.from('reviews').insert({
+      customer_id:req.user.id, business_id:shopId, order_id:order.id, rating:b.rating, comment:b.comment || null, status:'visible'
+    }).select('id').single();
+    if (error) throw fail(error.code === '23505' ? 409 : 500, error.code === '23505' ? 'You already reviewed this order' : 'Could not save your review');
+    if (urls.length) {
+      const { error: photoError } = await db.from('shop_review_photos').insert(urls.map(image_url => ({ review_id:review.id, image_url })));
+      if (photoError) throw photoError;
+    }
+    await notify(shop.owner_id, 'New shop review', `A customer left a ${b.rating}-star review.`, 'review');
+    res.status(201).json({ id:review.id });
+  }));
+
+  app.post('/api/shop-reviews/:id/report', requireAuth, limiter, wrap(async (req, res) => {
+    const id = uuid(req.params.id);
+    const b = validate(z.object({ reason:z.string().trim().min(5).max(500) }), req.body);
+    const { data: review } = await db.from('reviews').select('id, customer_id, status').eq('id',id).maybeSingle();
+    if (!review || review.status !== 'visible') throw fail(404,'Review not found');
+    if (review.customer_id === req.user.id) throw fail(400,'You cannot report your own review');
+    const { error } = await db.from('shop_review_reports').insert({ review_id:id, reporter_id:req.user.id, reason:b.reason });
+    if (error) throw fail(error.code === '23505' ? 409 : 500, error.code === '23505' ? 'You already reported this review' : 'Could not submit report');
+    res.status(201).json({ ok:true });
+  }));
+
+  app.put('/api/seller/shop-reviews/:id/reply', requireAuth, limiter, wrap(async (req, res) => {
+    const b = validate(z.object({ body:z.string().trim().min(2).max(1000) }), req.body);
+    const shop = await myShopId(req.user.id);
+    const { data: review } = await db.from('reviews').select('id, customer_id').eq('id',uuid(req.params.id)).eq('business_id',shop).eq('status','visible').maybeSingle();
+    if (!review) throw fail(404,'Review not found for your shop');
+    const { data: old } = await db.from('shop_review_replies').select('id').eq('review_id',review.id).maybeSingle();
+    const { error } = await db.from('shop_review_replies').upsert({ review_id:review.id, business_id:shop, body:b.body, updated_at:new Date().toISOString() }, { onConflict:'review_id' });
+    if (error) throw error;
+    if (!old) await notify(review.customer_id,'The shop replied to your review',b.body.slice(0,120),'review_reply');
+    res.json({ ok:true });
+  }));
+
+  app.get('/api/admin/shop-reviews', requireAuth, requireRole('admin'), wrap(async (req,res) => {
+    const [reviews,reports] = await Promise.all([
+      db.from('reviews').select('id, rating, comment, status, created_at, profiles(full_name), businesses(name)').order('created_at',{ascending:false}).limit(100),
+      db.from('shop_review_reports').select('id, reason, created_at, reviews(id, rating, comment, status, businesses(name))').eq('status','open').order('created_at',{ascending:false}).limit(100)
+    ]);
+    res.json({ reviews:reviews.data || [], reports:reports.data || [] });
+  }));
+
+  app.patch('/api/admin/shop-reviews/:id', requireAuth, requireRole('admin'), wrap(async (req,res) => {
+    const b = validate(z.object({ action:z.enum(['hide','restore']), reason:z.string().trim().min(3).max(500) }),req.body);
+    const { data: review, error } = await db.from('reviews').update({ status:b.action === 'hide' ? 'hidden' : 'visible', updated_at:new Date().toISOString() })
+      .eq('id',uuid(req.params.id)).select('id, customer_id').maybeSingle();
+    if (error) throw error;
+    if (!review) throw fail(404,'Shop review not found');
+    await db.from('shop_review_reports').update({ status:'actioned' }).eq('review_id',review.id).eq('status','open');
+    await notify(review.customer_id, b.action === 'hide' ? 'Your shop review was hidden' : 'Your shop review was restored', b.reason, 'moderation');
+    res.json({ ok:true });
+  }));
+
+  app.patch('/api/admin/shop-review-reports/:id', requireAuth, requireRole('admin'), wrap(async (req,res) => {
+    const { data, error } = await db.from('shop_review_reports').update({ status:'dismissed' }).eq('id',uuid(req.params.id)).eq('status','open').select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw fail(404,'Open report not found');
+    res.json({ ok:true });
+  }));
+
   // ---------- PUBLIC: star averages for product cards and shop cards ----------
   app.get('/api/ratings', wrap(async (req, res) => {
     const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 60);
