@@ -334,7 +334,7 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
     if (!ids.every((i) => z.string().uuid().safeParse(i).success)) throw fail(400, 'Invalid id');
     if (!ids.length) return res.json({ ratings: {} });
     const source = isShop ? 'reviews' : 'product_reviews';
-    const query = isShop ? db.from(source).select(`${col}, rating`).in(col, ids) : db.from(source).select(`${col}, rating`).in(col, ids).eq('status', 'visible');
+    const query = db.from(source).select(`${col}, rating`).in(col, ids).eq('status', 'visible');
     const { data } = await query;
     const acc = {};
     (data || []).forEach((x) => { const o = (acc[x[col]] ||= { sum: 0, count: 0 }); o.sum += x.rating; o.count++; });
