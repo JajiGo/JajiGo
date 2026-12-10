@@ -339,7 +339,9 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
       for (const line of lines || []) if (byProduct[line.product_id]) byProduct[line.product_id].attributed_revenue_kobo += Number(line.unit_price_kobo||0)*Number(line.quantity||0);
     }
     const productRows=Object.values(byProduct).map(x=>({...x,conversion_rate:x.views?Math.round(x.attributed_orders/x.views*1000)/10:0}));
-    res.json({ range_days:days, totals:productRows.reduce((a,x)=>({views:a.views+x.views,clicks:a.clicks+x.clicks,add_to_cart:a.add_to_cart+x.add_to_cart,attributed_orders:a.attributed_orders+x.attributed_orders,attributed_revenue_kobo:a.attributed_revenue_kobo+x.attributed_revenue_kobo}),{views:0,clicks:0,add_to_cart:0,attributed_orders:0,attributed_revenue_kobo:0}), products:productRows.sort((a,b)=>b.attributed_orders-a.attributed_orders||b.clicks-a.clicks) });
+    const totals=productRows.reduce((a,x)=>({views:a.views+x.views,clicks:a.clicks+x.clicks,add_to_cart:a.add_to_cart+x.add_to_cart,attributed_revenue_kobo:a.attributed_revenue_kobo+x.attributed_revenue_kobo}),{views:0,clicks:0,add_to_cart:0,attributed_revenue_kobo:0});
+    totals.attributed_orders=purchaseIds.length;
+    res.json({ range_days:days, totals, products:productRows.sort((a,b)=>b.attributed_orders-a.attributed_orders||b.clicks-a.clicks) });
   }));
 
   // ---------- SELLER: PRODUCT PROMOTIONS ----------
