@@ -267,6 +267,32 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ ok: true });
   }));
 
+  // ---------- SELLER: PRODUCT PROMOTIONS ----------
+  app.get('/api/seller/promotions', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const { data, error } = await db.from('products')
+      .select('id, name, price_kobo, discount_percent, stock, is_available, is_approved, product_images(image_url, sort_order)')
+      .eq('business_id', shop.id).order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json({ products: data || [] });
+  }));
+
+  app.patch('/api/seller/promotions/:id', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const b = validate(z.object({ discount_percent: z.number().int().min(0).max(90) }), req.body);
+    const { data: product } = await db.from('products')
+      .select('id, stock, is_available, is_approved')
+      .eq('id', req.params.id).eq('business_id', shop.id).maybeSingle();
+    if (!product) throw fail(404, 'Product not found in your shop');
+    if (b.discount_percent > 0 && (!product.is_available || !product.is_approved || product.stock < 1)) {
+      throw fail(400, 'Only approved, available products with stock can be promoted');
+    }
+    const { error } = await db.from('products').update({ discount_percent: b.discount_percent })
+      .eq('id', product.id).eq('business_id', shop.id);
+    if (error) throw error;
+    res.json({ ok: true, discount_percent: b.discount_percent });
+  }));
+
   app.get('/api/seller/shop', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req.user.id);
     res.json({ shop: { id: shop.id, name: shop.name, cover_url: shop.cover_url || null } });
