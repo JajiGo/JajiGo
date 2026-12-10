@@ -267,6 +267,54 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ ok: true });
   }));
 
+
+  // ---------- PUBLIC: PROMOTION EVENT TRACKING ----------
+  app.post('/api/shopping/promotion-events', wrap(async (req, res) => {
+    const b = validate(z.object({
+      product_id: z.string().uuid(),
+      visitor_key: z.string().uuid(),
+      event_type: z.enum(['impression', 'click', 'add_to_cart'])
+    }), req.body);
+    const { data: product } = await db.from('products')
+      .select('id, business_id, discount_percent, is_available, is_approved, stock')
+      .eq('id', b.product_id).maybeSingle();
+    if (!product || !product.discount_percent || !product.is_available || !product.is_approved || product.stock < 1) {
+      return res.json({ ok: true, tracked: false });
+    }
+    const { error } = await db.from('promotion_events').upsert({
+      business_id: product.business_id, product_id: product.id,
+      visitor_key: b.visitor_key, event_type: b.event_type, event_day: new Date().toISOString().slice(0,10)
+    }, { onConflict: 'product_id,visitor_key,event_type,event_day', ignoreDuplicates: true });
+    if (error) throw error;
+    res.json({ ok: true, tracked: true });
+  }));
+
+  // ---------- SELLER: PROMOTION PERFORMANCE ----------
+  app.get('/api/seller/promotion-performance', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const { data: products, error: pe } = await db.from('products')
+      .select('id, name, discount_percent').eq('business_id', shop.id).gt('discount_percent', 0);
+    if (pe) throw pe;
+    const ids = (products || []).map(p => p.id);
+    const { data: events, error: ee } = ids.length
+      ? await db.from('promotion_events').select('product_id, event_type, visitor_key, order_id')
+        .eq('business_id', shop.id).gte('created_at', since).in('product_id', ids).limit(10000)
+      : { data: [], error: null };
+    if (ee) throw ee;
+    const byProduct = {};
+    for (const p of products || []) byProduct[p.id] = { product_id:p.id, name:p.name, discount_percent:p.discount_percent, views:0, clicks:0, add_to_cart:0, attributed_orders:0, attributed_revenue_kobo:0 };
+    for (const e of events || []) {
+      const x = byProduct[e.product_id]; if (!x) continue;
+      if (e.event_type === 'impression') x.views++;
+      if (e.event_type === 'click') x.clicks++;
+      if (e.event_type === 'add_to_cart') x.add_to_cart++;
+      if (e.event_type === 'purchase') x.attributed_orders++;
+    }
+    res.json({ range_days:days, totals:Object.values(byProduct).reduce((a,x)=>({views:a.views+x.views,clicks:a.clicks+x.clicks,add_to_cart:a.add_to_cart+x.add_to_cart,attributed_orders:a.attributed_orders+x.attributed_orders}),{views:0,clicks:0,add_to_cart:0,attributed_orders:0}), products:Object.values(byProduct).sort((a,b)=>b.attributed_orders-a.attributed_orders||b.clicks-a.clicks) });
+  }));
+
   // ---------- SELLER: PRODUCT PROMOTIONS ----------
   app.get('/api/seller/promotions', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req.user.id);
