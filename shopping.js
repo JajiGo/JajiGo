@@ -308,10 +308,61 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.get('/api/seller/summary', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req.user.id);
-    const { data } = await db.from('orders').select('status, total_kobo, created_at').eq('business_id', shop.id);
+    const { data } = await db.from('orders').select('status, payment_status, subtotal_kobo, created_at').eq('business_id', shop.id);
     const counts = {}; let sales = 0;
-    for (const o of data || []) { counts[o.status] = (counts[o.status] || 0) + 1; if (['delivered', 'completed'].includes(o.status)) sales += o.total_kobo; }
+    for (const o of data || []) { counts[o.status] = (counts[o.status] || 0) + 1; if (o.payment_status === 'paid' && ['delivered', 'completed'].includes(o.status)) sales += Number(o.subtotal_kobo || 0); }
     res.json({ shop: { id: shop.id, name: shop.name }, order_counts: counts, total_sales_kobo: sales });
+  }));
+
+
+  // ---------- SELLER: VERIFIED SALES ANALYTICS ----------
+  app.get('/api/seller/analytics', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const range = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const since = new Date(Date.now() - range * 86400000).toISOString();
+    const { data: orders, error } = await db.from('orders')
+      .select('id, status, payment_status, subtotal_kobo, created_at, order_items(product_id, name, quantity, unit_price_kobo)')
+      .eq('business_id', shop.id).gte('created_at', since).order('created_at', { ascending: true }).limit(1000);
+    if (error) throw error;
+    const rows = orders || [];
+    const paid = rows.filter(o => o.payment_status === 'paid' && ['delivered', 'completed'].includes(o.status));
+    const paidIds = paid.map(o => o.id);
+    const { data: commissions, error: commissionError } = paidIds.length
+      ? await db.from('commission_records').select('order_id, commission_kobo, mode, voided').eq('business_id', shop.id).in('order_id', paidIds).eq('voided', false)
+      : { data: [], error: null };
+    if (commissionError) throw commissionError;
+    const commissionRows = commissions || [];
+    const commissionByOrder = Object.fromEntries(commissionRows.map(x => [x.order_id, x]));
+    const gross = paid.reduce((n,o) => n + Number(o.subtotal_kobo || 0), 0);
+    const commission = commissionRows.reduce((n,x) => n + Number(x.commission_kobo || 0), 0);
+    const daily = {};
+    for (const o of paid) {
+      const day = new Date(o.created_at).toISOString().slice(0,10);
+      daily[day] = (daily[day] || 0) + Number(o.subtotal_kobo || 0);
+    }
+    const productMap = {};
+    for (const o of paid) for (const item of o.order_items || []) {
+      const key = item.product_id || item.name;
+      if (!productMap[key]) productMap[key] = { product_id:item.product_id, name:item.name, units:0, revenue_kobo:0 };
+      productMap[key].units += Number(item.quantity || 0);
+      productMap[key].revenue_kobo += Number(item.unit_price_kobo || 0) * Number(item.quantity || 0);
+    }
+    const { data: products, error: productError } = await db.from('products')
+      .select('id, name, stock, low_stock_alert, is_available, discount_percent')
+      .eq('business_id', shop.id).order('stock', { ascending: true }).limit(100);
+    if (productError) throw productError;
+    const counts = {};
+    for (const o of rows) counts[o.status] = (counts[o.status] || 0) + 1;
+    res.json({
+      range_days:range, total_orders:rows.length, paid_completed_orders:paid.length, order_counts:counts,
+      gross_sales_kobo:gross, commission_recorded_kobo:commission,
+      estimated_seller_net_kobo:Math.max(0,gross-commission),
+      orders_missing_commission:paid.filter(o=>!commissionByOrder[o.id]).length,
+      daily_sales:Object.entries(daily).sort((a,b)=>a[0].localeCompare(b[0])).map(([date,sales_kobo])=>({date,sales_kobo})),
+      top_products:Object.values(productMap).sort((a,b)=>b.units-a.units).slice(0,5),
+      low_stock:(products||[]).filter(p=>Number(p.stock)<=Number(p.low_stock_alert||0)).slice(0,10),
+      active_promotions:(products||[]).filter(p=>Number(p.discount_percent||0)>0).length
+    });
   }));
 
   // ---------- SIGNED IMAGE UPLOADS (user can only write inside their own folder) ----------
