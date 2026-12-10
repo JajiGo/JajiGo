@@ -141,10 +141,13 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
               .in('event_type', ['click', 'add_to_cart'])
               .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
               .limit(1);
-            if (prior && prior.length) await db.from('promotion_events').upsert({
-              business_id: shopId, product_id: it.id, visitor_key: b.visitor_key,
-              event_type: 'purchase', order_id: order.id
-            }, { onConflict: 'product_id,order_id', ignoreDuplicates: true });
+            if (prior && prior.length) {
+              const { error: eventError } = await db.from('promotion_events').insert({
+                business_id: shopId, product_id: it.id, visitor_key: b.visitor_key,
+                event_type: 'purchase', order_id: order.id
+              });
+              if (eventError && eventError.code !== '23505') throw eventError;
+            }
           }
         }
         await db.from('shopping_cart_items').delete().eq('customer_id', req.user.id).in('product_id', items.map((it) => it.id));
@@ -295,11 +298,11 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     if (!product || !product.discount_percent || !product.is_available || !product.is_approved || product.stock < 1) {
       return res.json({ ok: true, tracked: false });
     }
-    const { error } = await db.from('promotion_events').upsert({
+    const { error } = await db.from('promotion_events').insert({
       business_id: product.business_id, product_id: product.id,
       visitor_key: b.visitor_key, event_type: b.event_type, event_day: new Date().toISOString().slice(0,10)
-    }, { onConflict: 'product_id,visitor_key,event_type,event_day', ignoreDuplicates: true });
-    if (error) throw error;
+    });
+    if (error && error.code !== '23505') throw error;
     res.json({ ok: true, tracked: true });
   }));
 
