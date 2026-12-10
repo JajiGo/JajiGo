@@ -326,7 +326,17 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
       if (e.event_type === 'add_to_cart') x.add_to_cart++;
       if (e.event_type === 'purchase') x.attributed_orders++;
     }
-    res.json({ range_days:days, totals:Object.values(byProduct).reduce((a,x)=>({views:a.views+x.views,clicks:a.clicks+x.clicks,add_to_cart:a.add_to_cart+x.add_to_cart,attributed_orders:a.attributed_orders+x.attributed_orders}),{views:0,clicks:0,add_to_cart:0,attributed_orders:0}), products:Object.values(byProduct).sort((a,b)=>b.attributed_orders-a.attributed_orders||b.clicks-a.clicks) });
+    const purchaseIds = [...new Set((events || []).filter(e=>e.event_type==='purchase'&&e.order_id).map(e=>e.order_id))];
+    if (purchaseIds.length) {
+      const { data: lines, error: lineError } = await db.from('order_items')
+        .select('product_id, order_id, unit_price_kobo, quantity, orders!inner(business_id, status, payment_status)')
+        .in('order_id', purchaseIds).in('product_id', ids)
+        .eq('orders.business_id', shop.id).eq('orders.payment_status','paid').in('orders.status',['delivered','completed']);
+      if (lineError) throw lineError;
+      for (const line of lines || []) if (byProduct[line.product_id]) byProduct[line.product_id].attributed_revenue_kobo += Number(line.unit_price_kobo||0)*Number(line.quantity||0);
+    }
+    const productRows=Object.values(byProduct).map(x=>({...x,conversion_rate:x.views?Math.round(x.attributed_orders/x.views*1000)/10:0}));
+    res.json({ range_days:days, totals:productRows.reduce((a,x)=>({views:a.views+x.views,clicks:a.clicks+x.clicks,add_to_cart:a.add_to_cart+x.add_to_cart,attributed_orders:a.attributed_orders+x.attributed_orders,attributed_revenue_kobo:a.attributed_revenue_kobo+x.attributed_revenue_kobo}),{views:0,clicks:0,add_to_cart:0,attributed_orders:0,attributed_revenue_kobo:0}), products:productRows.sort((a,b)=>b.attributed_orders-a.attributed_orders||b.clicks-a.clicks) });
   }));
 
   // ---------- SELLER: PRODUCT PROMOTIONS ----------
