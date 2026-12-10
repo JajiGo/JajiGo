@@ -97,6 +97,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
       fulfilment: z.enum(['delivery', 'pickup']),
       delivery_address: z.string().min(5).max(300).optional(),
       scheduled_for: z.string().datetime().optional(),
+      visitor_key: z.string().uuid().optional(),
     }), req.body);
     if (b.fulfilment === 'delivery' && !b.delivery_address) throw fail(400, 'Delivery address is required');
 
@@ -133,6 +134,19 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
         }).select('id, status, total_kobo, delivery_code, business_id').single();
         if (error) throw error;
         await db.from('order_items').insert(items.map((it) => ({ order_id: order.id, product_id: it.id, name: it.name, unit_price_kobo: finalPrice(it), quantity: it.quantity })));
+        if (b.visitor_key) {
+          for (const it of items.filter(x => Number(x.discount_percent || 0) > 0)) {
+            const { data: prior } = await db.from('promotion_events').select('id')
+              .eq('product_id', it.id).eq('visitor_key', b.visitor_key)
+              .in('event_type', ['click', 'add_to_cart'])
+              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+              .limit(1);
+            if (prior && prior.length) await db.from('promotion_events').upsert({
+              business_id: shopId, product_id: it.id, visitor_key: b.visitor_key,
+              event_type: 'purchase', order_id: order.id
+            }, { onConflict: 'product_id,order_id', ignoreDuplicates: true });
+          }
+        }
         await db.from('shopping_cart_items').delete().eq('customer_id', req.user.id).in('product_id', items.map((it) => it.id));
         const { data: shop } = await db.from('businesses').select('owner_id').eq('id', shopId).single();
         await notify(shop.owner_id, 'New order', `You have a new order of ₦${(order.total_kobo / 100).toLocaleString()}`, 'order');
