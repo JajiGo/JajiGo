@@ -164,6 +164,107 @@ main.prov{--g:#0e7a4f;--g2:#08613e;--g3:#e7f4ee}
 .ftab{flex:none;color:var(--mut);font-weight:700;font-size:15px;padding:8px 0 10px;position:relative;cursor:pointer}.ftab.on{color:var(--ink);font-weight:800}.ftab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:2px;background:var(--g)}
 .whyrow{display:flex;gap:12px;align-items:flex-start}.whyrow .wi{font-size:28px;flex:none;width:44px;height:44px;border-radius:14px;background:var(--g3);display:flex;align-items:center;justify-content:center}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}.slide img{transition:none}}
+/* JAJIGO GREEN GLASS DESIGN SYSTEM — global app skin */
+:root{
+ --glass-green:rgba(14,122,79,.78);
+ --glass-green-strong:rgba(10,92,59,.90);
+ --glass-surface:rgba(255,255,255,.76);
+ --glass-surface-soft:rgba(237,249,242,.72);
+ --glass-border:rgba(255,255,255,.78);
+ --glass-edge:rgba(14,122,79,.16);
+ --glass-shadow:0 10px 28px rgba(7,83,55,.09),inset 0 1px 0 rgba(255,255,255,.78);
+ --glass-blur:12px;
+}
+body{
+ background-color:#f2faf5;
+ background-image:radial-gradient(ellipse 90% 42% at -10% 12%,rgba(22,163,74,.15),transparent 72%),radial-gradient(ellipse 85% 38% at 112% 32%,rgba(14,122,79,.12),transparent 74%),linear-gradient(145deg,#f8fcf9 0%,#edf8f1 48%,#f9fcfa 100%);
+}
+header{
+ background:linear-gradient(125deg,rgba(8,112,69,.94),rgba(10,92,59,.90));
+ border-bottom:1px solid rgba(255,255,255,.22);
+ box-shadow:0 8px 24px rgba(5,76,48,.16);
+ -webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur));
+}
+.card,.stat,.pcard,.vcard,.cat,.near,.jg-greeting,.shop-public-intro,
+.product-stock-tools,.product-edit-panel,.shop-cover-card,.shop-cover-guidance,
+.product-add-card,.product-manage-card,.customer-insight-tip,.analytics-intro,
+.analytics-warning,.order-card,.shop-public-meta span,.shop-public-meta a{
+ background:var(--glass-surface);
+ border:1px solid var(--glass-border);
+ box-shadow:var(--glass-shadow);
+ -webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur));
+}
+.card,.stat,.pcard,.vcard,.cat,.near,.jg-greeting,.shop-public-intro{border-radius:18px}
+.cat.on,.chip.on{
+ background:linear-gradient(135deg,rgba(35,170,105,.91),rgba(7,111,68,.94));
+ border-color:rgba(255,255,255,.55);color:#fff;
+ box-shadow:0 7px 18px rgba(8,111,68,.22),inset 0 1px 0 rgba(255,255,255,.38);
+}
+.btn{
+ background:linear-gradient(135deg,rgba(43,183,116,.94),rgba(14,122,79,.96) 58%,rgba(7,91,57,.98));
+ border:1px solid rgba(255,255,255,.34);
+ box-shadow:0 8px 18px rgba(14,122,79,.20),inset 0 1px 0 rgba(255,255,255,.35);
+ -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.btn.sec{
+ background:linear-gradient(135deg,rgba(225,248,235,.88),rgba(192,233,211,.76));
+ border:1px solid rgba(255,255,255,.9);
+ color:var(--g2);box-shadow:inset 0 1px 0 #fff,0 5px 14px rgba(14,122,79,.08);
+}
+.chip{
+ background:rgba(255,255,255,.68);
+ border:1px solid rgba(14,122,79,.15);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 3px 10px rgba(14,122,79,.045);
+ -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+}
+.searchbar,.field input,.field select,.field textarea,.stepper button{
+ background:rgba(255,255,255,.82);
+ border:1px solid rgba(14,122,79,.16);
+ box-shadow:inset 0 1px 2px rgba(14,80,50,.035),0 3px 10px rgba(14,122,79,.035);
+}
+.searchbar:focus-within,.field input:focus,.field select:focus,.field textarea:focus{
+ border-color:rgba(14,122,79,.48);
+ box-shadow:0 0 0 3px rgba(22,163,74,.10),inset 0 1px 2px rgba(14,80,50,.03);
+}
+.pill,.order-address,.analytics-order-note,.product-stock-tools{
+ background:linear-gradient(135deg,rgba(225,248,235,.86),rgba(205,239,218,.72));
+ border:1px solid rgba(255,255,255,.86);
+}
+.vlogo,.product-manage-image,.order-avatar,.customer-insight-avatar{
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 12px rgba(14,122,79,.10);
+}
+nav.tabs{
+ background:rgba(244,252,247,.78);
+ border-top:1px solid rgba(255,255,255,.9);
+ box-shadow:0 -9px 28px rgba(7,83,55,.12);
+ -webkit-backdrop-filter:blur(18px) saturate(145%);backdrop-filter:blur(18px) saturate(145%);
+}
+nav.tabs a.on .ti{
+ background:linear-gradient(135deg,rgba(74,222,128,.92),rgba(22,163,74,.94) 60%,rgba(14,122,79,.96));
+ border:1px solid rgba(255,255,255,.48);
+ box-shadow:0 6px 15px rgba(22,163,74,.27),inset 0 1px 0 rgba(255,255,255,.48);
+}
+.fl{
+ background:linear-gradient(145deg,rgba(45,183,116,.94),rgba(7,102,62,.96));
+ border:1px solid rgba(255,255,255,.48);
+ box-shadow:0 10px 25px rgba(5,83,52,.24),inset 0 1px 0 rgba(255,255,255,.42);
+ -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+.shop-public-hero{box-shadow:0 12px 28px rgba(7,83,55,.19);border:1px solid rgba(255,255,255,.28)}
+.shop-public-shade{background:linear-gradient(180deg,rgba(5,150,105,.12) 0%,rgba(4,120,87,.28) 38%,rgba(3,78,55,.82) 100%)}
+.toast{background:rgba(10,45,30,.91);border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 28px rgba(0,0,0,.18);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+@media(hover:hover){
+ .card,.stat,.pcard,.vcard,.cat,.btn,.chip{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+ .card:hover,.stat:hover,.pcard:hover,.vcard:hover{box-shadow:0 13px 30px rgba(7,83,55,.12),inset 0 1px 0 rgba(255,255,255,.8)}
+ .btn:hover{filter:brightness(1.045);box-shadow:0 10px 22px rgba(14,122,79,.25),inset 0 1px 0 rgba(255,255,255,.42)}
+}
+@media(prefers-reduced-motion:reduce){.card,.stat,.pcard,.vcard,.cat,.btn,.chip{transition:none!important}}
+@media(max-width:380px){:root{--glass-blur:9px}.card,.stat,.pcard,.vcard{border-radius:15px}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .card,.stat,.pcard,.vcard,.cat,.near,.jg-greeting,.shop-public-intro{background:#fff}
+ nav.tabs{background:#f4fcf7}
+}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
