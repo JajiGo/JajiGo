@@ -392,6 +392,40 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
 
+  // ---------- SELLER: CUSTOMER RETENTION INSIGHTS ----------
+  app.get('/api/seller/customers', requireAuth, wrap(async (req, res) => {
+    const shop = await myShop(req.user.id);
+    const days = [30, 90, 180, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 90;
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const { data: orders, error } = await db.from('orders')
+      .select('id, customer_id, status, payment_status, subtotal_kobo, created_at, profiles(full_name)')
+      .eq('business_id', shop.id).gte('created_at', since)
+      .order('created_at', { ascending: false }).limit(2000);
+    if (error) throw error;
+    const customers = new Map();
+    for (const o of orders || []) {
+      if (!o.customer_id) continue;
+      let c = customers.get(o.customer_id);
+      if (!c) {
+        c = { id:o.customer_id, name:o.profiles?.full_name || 'Customer', orders:0, completed_orders:0, paid_spend_kobo:0, last_order_at:o.created_at };
+        customers.set(o.customer_id, c);
+      }
+      c.orders++;
+      if (['delivered','completed'].includes(o.status)) c.completed_orders++;
+      if (o.payment_status === 'paid' && ['delivered','completed'].includes(o.status)) c.paid_spend_kobo += Number(o.subtotal_kobo || 0);
+      if (o.created_at && (!c.last_order_at || o.created_at > c.last_order_at)) c.last_order_at = o.created_at;
+    }
+    const list = [...customers.values()].sort((a,b) => b.orders-a.orders || b.paid_spend_kobo-a.paid_spend_kobo);
+    const repeat = list.filter(c => c.orders >= 2);
+    res.json({
+      range_days:days, total_customers:list.length, repeat_customers:repeat.length,
+      repeat_rate:list.length ? Math.round(repeat.length/list.length*1000)/10 : 0,
+      paid_customer_spend_kobo:list.reduce((n,c)=>n+c.paid_spend_kobo,0),
+      repeat_customer_spend_kobo:repeat.reduce((n,c)=>n+c.paid_spend_kobo,0),
+      customers:list.slice(0,30)
+    });
+  }));
+
   // ---------- SELLER: VERIFIED SALES ANALYTICS ----------
   app.get('/api/seller/analytics', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req.user.id);
