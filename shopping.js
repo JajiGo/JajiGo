@@ -14,11 +14,18 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     return (data || []).map((b) => b.id);
   }
   // The caller's approved Shopping business (sellers only touch their own)
-  async function myShop(userId) {
-    const { data } = await db.from('businesses').select('*').eq('owner_id', userId).eq('marketplace', 'shopping').maybeSingle();
-    if (!data) throw fail(403, 'Register a Shopping seller business first');
-    if (data.verification !== 'approved') throw fail(403, 'Your shop is not approved yet');
-    return data;
+  async function myShop(req) {
+    const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    let q = db.from('businesses').select('*').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) q = q.eq('id', requestedId);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
+    if (error) throw error;
+    const rows = data || [];
+    if (!rows.length) throw fail(403, 'Register a Shopping seller business first, or check your selected business.');
+    if (!requestedId && rows.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Choose a shop using the business selector and try again.');
+    const shop = rows[0];
+    if (shop.verification !== 'approved') throw fail(403, 'Your shop is not approved yet');
+    return shop;
   }
   const notify = (user_id, title, body, kind) => db.from('notifications').insert({ user_id, title, body, kind });
 
@@ -210,7 +217,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- SELLER: ORDERS ----------
   app.get('/api/seller/orders', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     let q = db.from('orders').select('id, status, fulfilment, total_kobo, delivery_address, created_at, is_morning_rush, order_items(name, quantity, unit_price_kobo), profiles(full_name, phone)')
       .eq('business_id', shop.id).order('created_at', { ascending: false }).limit(100);
     if (req.query.status) q = q.eq('status', String(req.query.status));
@@ -221,7 +228,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   const NEXT = { pending: ['accepted', 'rejected'], accepted: ['preparing', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['on_the_way', 'delivered'], on_the_way: ['delivered'] };
   app.patch('/api/seller/orders/:id/status', requireAuth, wrap(async (req, res) => {
     const b = validate(z.object({ status: z.string(), code: z.string().optional(), reason: z.string().max(300).optional() }), req.body);
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { data: o } = await db.from('orders').select('id, status, fulfilment, delivery_code, customer_id').eq('id', req.params.id).eq('business_id', shop.id).maybeSingle();
     if (!o) throw fail(404, 'Order not found');
     if (!(NEXT[o.status] || []).includes(b.status)) throw fail(400, `Cannot move an order from ${o.status} to ${b.status}`);
@@ -246,13 +253,13 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   const validImage = (u) => u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/product-images/`);
 
   app.get('/api/seller/products', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { data } = await db.from('products').select('*, product_images(image_url, sort_order)').eq('business_id', shop.id).order('created_at', { ascending: false });
     res.json({ products: data, low_stock: (data || []).filter((p) => p.stock <= p.low_stock_alert).map((p) => p.id) });
   }));
 
   app.post('/api/seller/products', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { image_urls = [], ...p } = validate(productSchema, req.body);
     if (!image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
     const { data, error } = await db.from('products').insert({ ...p, business_id: shop.id }).select('id').single();
@@ -262,7 +269,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.patch('/api/seller/products/:id', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { image_urls, ...p } = validate(productSchema.partial(), req.body);
     if (image_urls && !image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
     const { data } = await db.from('products').update(p).eq('id', req.params.id).eq('business_id', shop.id).select('id').maybeSingle();
@@ -275,7 +282,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.delete('/api/seller/products/:id', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { error } = await db.from('products').delete().eq('id', req.params.id).eq('business_id', shop.id);
     if (error) { // product appears in past orders: hide it instead of breaking history
       await db.from('products').update({ is_available: false }).eq('id', req.params.id).eq('business_id', shop.id);
@@ -308,7 +315,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- SELLER: PROMOTION PERFORMANCE ----------
   app.get('/api/seller/promotion-performance', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const { data: products, error: pe } = await db.from('products')
@@ -346,7 +353,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- SELLER: PRODUCT PROMOTIONS ----------
   app.get('/api/seller/promotions', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { data, error } = await db.from('products')
       .select('id, name, price_kobo, discount_percent, stock, is_available, is_approved, product_images(image_url, sort_order)')
       .eq('business_id', shop.id).order('created_at', { ascending: false });
@@ -355,7 +362,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.patch('/api/seller/promotions/:id', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const b = validate(z.object({ discount_percent: z.number().int().min(0).max(90) }), req.body);
     const { data: product } = await db.from('products')
       .select('id, stock, is_available, is_approved')
@@ -371,11 +378,11 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/seller/shop', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     res.json({ shop: { id: shop.id, name: shop.name, cover_url: shop.cover_url || null } });
   }));
   app.patch('/api/seller/shop/banner', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const b = validate(z.object({ cover_url: z.string().url().nullable() }), req.body);
     const allowed = b.cover_url === null || b.cover_url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/covers/${req.user.id}/`);
     if (!allowed) throw fail(400, 'Please upload the banner through JajiGo first.');
@@ -384,7 +391,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ ok: true, cover_url: b.cover_url });
   }));
   app.get('/api/seller/summary', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const { data } = await db.from('orders').select('status, payment_status, subtotal_kobo, created_at').eq('business_id', shop.id);
     const counts = {}; let sales = 0;
     for (const o of data || []) { counts[o.status] = (counts[o.status] || 0) + 1; if (o.payment_status === 'paid' && ['delivered', 'completed'].includes(o.status)) sales += Number(o.subtotal_kobo || 0); }
@@ -394,7 +401,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- SELLER: CUSTOMER RETENTION INSIGHTS ----------
   app.get('/api/seller/customers', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const days = [30, 90, 180, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 90;
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const { data: orders, error } = await db.from('orders')
@@ -428,7 +435,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- SELLER: VERIFIED SALES ANALYTICS ----------
   app.get('/api/seller/analytics', requireAuth, wrap(async (req, res) => {
-    const shop = await myShop(req.user.id);
+    const shop = await myShop(req);
     const range = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const since = new Date(Date.now() - range * 86400000).toISOString();
     const { data: orders, error } = await db.from('orders')
