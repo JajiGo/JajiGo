@@ -11,11 +11,16 @@ const migration = fs.readFileSync(
 );
 
 test('payment settlement locks the order before the payment record', () => {
-  const orderLock = migration.indexOf('from orders\\n  where id = v_order_id\\n  for update');
-  const paymentLock = migration.indexOf('from payment_records\\n  where reference = p_reference\\n  for update');
+  const orderSelect = migration.indexOf('select * into o');
+  const orderLock = migration.indexOf('for update', orderSelect);
+  const paymentSelect = migration.indexOf('select * into pr');
+  const paymentLock = migration.indexOf('for update', paymentSelect);
+  assert.notEqual(orderSelect, -1, 'order row must be selected');
+  assert.notEqual(paymentSelect, -1, 'payment row must be selected');
   assert.notEqual(orderLock, -1, 'order row must be locked');
   assert.notEqual(paymentLock, -1, 'payment row must be locked');
-  assert.ok(orderLock < paymentLock, 'order lock must be acquired before payment lock');
+  assert.ok(orderLock < paymentSelect, 'order lock must be acquired before payment selection');
+  assert.ok(paymentLock > orderLock, 'payment lock must follow order lock');
 });
 
 test('payment settlement preserves duplicate and invalid-order refund guards', () => {
