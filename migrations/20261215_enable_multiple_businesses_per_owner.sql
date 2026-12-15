@@ -1,20 +1,14 @@
--- JajiGo multi-business migration (REVIEWED; DO NOT RUN UNTIL APPLICATION CUTOVER)
--- Prerequisites:
--- 1. A verified, readable database backup exists.
--- 2. The application release that resolves every provider action by business_id
---    is deployed and smoke-tested.
--- 3. Confirm wallet and payout ownership semantics before enabling more than
---    one business in the same marketplace.
+-- JajiGo multi-business migration.
+-- IMPORTANT: apply only after all provider-facing API routes have been deployed
+-- with authenticated business_id ownership checks and the release is smoke-tested.
+-- A verified backup must exist before execution.
 --
--- This migration only removes the two constraints that prevent one owner from
--- owning multiple businesses. It preserves primary keys, public_id uniqueness,
--- foreign keys, business IDs, and all existing business records.
+-- These are standalone unique indexes (not table constraints), so DROP INDEX
+-- is required. Existing business IDs, foreign keys, primary keys, public IDs,
+-- orders, bookings, wallets and reviews are preserved.
 begin;
 
-alter table public.businesses
-  drop constraint if exists one_business_per_owner;
-
-alter table public.businesses
-  drop constraint if exists businesses_owner_id_marketplace_key;
+drop index if exists public.one_business_per_owner;
+drop index if exists public.businesses_owner_id_marketplace_key;
 
 commit;
