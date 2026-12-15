@@ -3,9 +3,9 @@
 -- with authenticated business_id ownership checks and the release is smoke-tested.
 -- A verified backup must exist before execution.
 --
--- These are standalone unique indexes (not table constraints), so DROP INDEX
--- is required. Existing business IDs, foreign keys, primary keys, public IDs,
--- orders, bookings, wallets and reviews are preserved.
+-- The two owner uniqueness rules are table constraints backed by indexes.
+-- Remove only those constraints; all business IDs, foreign keys, primary keys,
+-- public IDs, orders, bookings, wallets and reviews are preserved.
 begin;
 
 -- These two indexes back UNIQUE constraints, so drop the constraints
