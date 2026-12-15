@@ -8,8 +8,11 @@
 -- orders, bookings, wallets and reviews are preserved.
 begin;
 
-drop index if exists public.one_business_per_owner;
-drop index if exists public.businesses_owner_id_marketplace_key;
+-- These two indexes back UNIQUE constraints, so drop the constraints
+-- through ALTER TABLE (DROP INDEX would fail with "constraint requires it").
+alter table public.businesses
+  drop constraint if exists one_business_per_owner,
+  drop constraint if exists businesses_owner_id_marketplace_key;
 
 -- Keep owner/marketplace lookups efficient after removing the uniqueness rule.
 create index if not exists businesses_owner_id_marketplace_idx
