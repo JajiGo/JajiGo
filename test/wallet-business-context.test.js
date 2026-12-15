@@ -38,6 +38,7 @@ function harness(db) {
   const app = {
     get(path, ...handlers) { routes.set('GET ' + path, handlers.at(-1)); },
     post(path, ...handlers) { routes.set('POST ' + path, handlers.at(-1)); },
+    put(path, ...handlers) { routes.set('PUT ' + path, handlers.at(-1)); },
     patch(path, ...handlers) { routes.set('PATCH ' + path, handlers.at(-1)); }
   };
   payments({
