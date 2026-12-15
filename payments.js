@@ -143,7 +143,18 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/wallet/seller-withdraw', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ amount_kobo: z.number().int().positive(), bank_name: z.string().trim().min(2).max(60),
       account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'), account_name: z.string().trim().min(3).max(100) }), req.body);
-    const { data, error } = await db.rpc('request_seller_withdrawal', { p_user: req.user.id, p_amount: b.amount_kobo, p_bank_name: b.bank_name, p_acct: b.account_number, p_acct_name: b.account_name });
+    const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query.business_id || '').trim();
+    let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
+    const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
+    if (shopError) throw shopError;
+    if (!shops || !shops.length) throw fail(403, 'Register an approved Shopping business first.');
+    if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose earnings you want to withdraw.');
+    const shopId = shops[0].id;
+    const { data, error } = await db.rpc('request_seller_withdrawal_for_business', {
+      p_user: req.user.id, p_business_id: shopId, p_amount: b.amount_kobo,
+      p_bank_name: b.bank_name, p_acct: b.account_number, p_acct_name: b.account_name
+    });
     if (error) {
       const m = error.message || '';
       throw fail(400, m.includes('no_approved_shop') ? 'Only approved shops can withdraw.' : m.includes('min_withdrawal') ? 'That is below the minimum withdrawal.'
