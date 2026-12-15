@@ -128,3 +128,27 @@ test('rejects database lookup failures without continuing', async () => {
   assert.equal(out.res.statusCode, 500);
   assert.equal(out.calledNext, false);
 });
+
+
+test('prefers the explicit business header over legacy body selection', async () => {
+  const out = await run(shops, request({
+    user: { id: 'user-1' },
+    businessId: 'shop-1',
+    body: { business_id: 'service-1' }
+  }), { marketplace: 'shopping' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, 'shop-1');
+});
+
+test('supports authenticated user_id when id is not present', async () => {
+  const out = await run([shops[0]], request({ user: { user_id: 'user-1' } }), { marketplace: 'shopping' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, 'shop-1');
+});
+
+test('requires explicit selection across marketplaces when no marketplace scope is supplied', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' } }));
+  assert.equal(out.res.statusCode, 409);
+  assert.equal(out.res.body.error, 'BUSINESS_SELECTION_REQUIRED');
+  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2']);
+});
