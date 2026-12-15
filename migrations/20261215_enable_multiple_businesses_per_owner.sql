@@ -11,6 +11,10 @@ begin;
 drop index if exists public.one_business_per_owner;
 drop index if exists public.businesses_owner_id_marketplace_key;
 
+-- Keep owner/marketplace lookups efficient after removing the uniqueness rule.
+create index if not exists businesses_owner_id_marketplace_idx
+  on public.businesses (owner_id, marketplace);
+
 -- Seller withdrawals must name the exact business. The legacy RPC selected
 -- a business only by owner_id + marketplace, which becomes ambiguous after
 -- multiple businesses are allowed.
