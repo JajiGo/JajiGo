@@ -9,13 +9,18 @@ function makeHarness(rows, lookupError = null) {
   const supabase = {
     from(table) {
       assert.equal(table, 'businesses');
+      const filters = [];
       const query = {
         select(columns) { calls.push(['select', columns]); return query; },
-        eq(column, value) { calls.push(['eq', column, value]); return query; },
+        eq(column, value) { calls.push(['eq', column, value]); filters.push([column, value]); return query; },
         order(column, options) { calls.push(['order', column, options]); return query; },
-        limit(value) { calls.push(['limit', value]); return query; },
-        then(resolve, reject) {
-          return Promise.resolve({ data: rows, error: lookupError }).then(resolve, reject);
+        limit(value) {
+          calls.push(['limit', value]);
+          query.then = (resolve, reject) => {
+            const data = (rows || []).filter(row => filters.every(([key, val]) => row[key] === val)).slice(0, value);
+            return Promise.resolve({ data, error: lookupError }).then(resolve, reject);
+          };
+          return query;
         }
       };
       return query;
@@ -33,88 +38,93 @@ function response() {
   };
 }
 
-function request({ user, businessId, marketplace = 'shopping' } = {}) {
+function request({ user, businessId, body = {}, query = {} } = {}) {
   return {
-    user,
-    body: {},
-    query: {},
+    user, body, query,
     get(name) { return name === 'x-business-id' ? businessId || '' : ''; }
   };
 }
 
-test('rejects unauthenticated requests', async () => {
-  const { supabase } = makeHarness([]);
+const shops = [
+  { id: 'shop-1', owner_id: 'user-1', marketplace: 'shopping', name: 'Corner Shop', verification: 'approved' },
+  { id: 'shop-2', owner_id: 'user-1', marketplace: 'shopping', name: 'Mini Mart', verification: 'pending' },
+  { id: 'service-1', owner_id: 'user-1', marketplace: 'services', name: 'Barber', verification: 'approved' },
+  { id: 'other-owner', owner_id: 'user-2', marketplace: 'shopping', name: 'Other Shop', verification: 'approved' }
+];
+
+async function run(rows, req, options = {}, lookupError = null) {
+  const { supabase, calls } = makeHarness(rows, lookupError);
   const res = response();
   let calledNext = false;
-  await createBusinessContext({ supabase })({ marketplace: 'shopping' })(
-    request(), res, () => { calledNext = true; }
-  );
-  assert.equal(res.statusCode, 401);
-  assert.equal(calledNext, false);
+  let nextError = null;
+  await createBusinessContext({ supabase, logger: { error() {} } })(options)(req, res, error => {
+    calledNext = true;
+    nextError = error || null;
+  });
+  return { res, req, calls, calledNext, nextError };
+}
+
+test('rejects unauthenticated requests', async () => {
+  const out = await run([], request(), { marketplace: 'shopping' });
+  assert.equal(out.res.statusCode, 401);
+  assert.equal(out.calledNext, false);
 });
 
 test('selects the only owned business for legacy single-business accounts', async () => {
-  const business = {
-    id: 'biz-1', owner_id: 'user-1', marketplace: 'shopping',
-    name: 'Corner Shop', verification: 'approved'
-  };
-  const { supabase } = makeHarness([business]);
-  const req = request({ user: { id: 'user-1' } });
-  const res = response();
-  let calledNext = false;
-
-  await createBusinessContext({ supabase })({ marketplace: 'shopping' })(
-    req, res, () => { calledNext = true; }
-  );
-
-  assert.equal(calledNext, true);
-  assert.equal(req.businessId, 'biz-1');
-  assert.equal(req.business, business);
+  const business = shops[0];
+  const out = await run([business], request({ user: { id: 'user-1' } }), { marketplace: 'shopping' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, business.id);
+  assert.equal(out.req.business, business);
 });
 
 test('requires explicit selection when multiple owned businesses match', async () => {
-  const rows = [
-    { id: 'biz-1', owner_id: 'user-1', marketplace: 'shopping', name: 'Shop 1', verification: 'approved' },
-    { id: 'biz-2', owner_id: 'user-1', marketplace: 'shopping', name: 'Shop 2', verification: 'pending' }
-  ];
-  const { supabase } = makeHarness(rows);
-  const res = response();
-  let calledNext = false;
-
-  await createBusinessContext({ supabase })({ marketplace: 'shopping' })(
-    request({ user: { id: 'user-1' } }), res, () => { calledNext = true; }
-  );
-
-  assert.equal(res.statusCode, 409);
-  assert.equal(res.body.error, 'BUSINESS_SELECTION_REQUIRED');
-  assert.equal(res.body.businesses.length, 2);
-  assert.equal(calledNext, false);
+  const out = await run(shops, request({ user: { id: 'user-1' } }), { marketplace: 'shopping' });
+  assert.equal(out.res.statusCode, 409);
+  assert.equal(out.res.body.error, 'BUSINESS_SELECTION_REQUIRED');
+  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2']);
+  assert.equal(out.calledNext, false);
 });
 
-test('does not resolve a business owned by another account', async () => {
-  const { supabase } = makeHarness([]);
-  const res = response();
-  let calledNext = false;
+test('explicitly selects the requested owned shop, even when owner has multiple businesses', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, businessId: 'shop-2' }), { marketplace: 'shopping' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, 'shop-2');
+  assert.equal(out.req.business.name, 'Mini Mart');
+});
 
-  await createBusinessContext({ supabase })({ marketplace: 'shopping' })(
-    request({ user: { id: 'user-1' }, businessId: 'someone-elses-business' }),
-    res,
-    () => { calledNext = true; }
-  );
+test('rejects a business owned by another account', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, businessId: 'other-owner' }), { marketplace: 'shopping' });
+  assert.equal(out.res.statusCode, 404);
+  assert.equal(out.calledNext, false);
+});
 
-  assert.equal(res.statusCode, 404);
-  assert.equal(calledNext, false);
+test('does not allow a services business into the shopping dashboard', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, businessId: 'service-1' }), { marketplace: 'shopping' });
+  assert.equal(out.res.statusCode, 404);
+  assert.equal(out.calledNext, false);
+});
+
+test('resolves a services business only in the services dashboard', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, businessId: 'service-1' }), { marketplace: 'services' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.business.marketplace, 'services');
+});
+
+test('accepts legacy body business_id selection', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, body: { business_id: 'shop-2' } }), { marketplace: 'shopping' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, 'shop-2');
+});
+
+test('accepts legacy query business_id selection', async () => {
+  const out = await run(shops, request({ user: { id: 'user-1' }, query: { business_id: 'service-1' } }), { marketplace: 'services' });
+  assert.equal(out.calledNext, true);
+  assert.equal(out.req.businessId, 'service-1');
 });
 
 test('rejects database lookup failures without continuing', async () => {
-  const { supabase } = makeHarness(null, new Error('database unavailable'));
-  const res = response();
-  let calledNext = false;
-
-  await createBusinessContext({ supabase, logger: { error() {} } })({ marketplace: 'shopping' })(
-    request({ user: { id: 'user-1' } }), res, () => { calledNext = true; }
-  );
-
-  assert.equal(res.statusCode, 500);
-  assert.equal(calledNext, false);
+  const out = await run(null, request({ user: { id: 'user-1' } }), { marketplace: 'shopping' }, new Error('database unavailable'));
+  assert.equal(out.res.statusCode, 500);
+  assert.equal(out.calledNext, false);
 });
