@@ -504,7 +504,7 @@ review:async id=>{const r=Number(prompt('Rating 1 to 5'));if(!r)return;await api
 login:async()=>{const r=await api('/auth/login',{method:'POST',body:{email:val('le'),password:val('lp')}});sess(r)},
 signup:async()=>{const sit=document.getElementById('sit');await api('/auth/signup',{method:'POST',body:{email:val('se'),password:val('sp'),full_name:val('sn'),phone:val('sph'),id_type:sit?sit.value:undefined,id_number:sit?val('sid'):undefined}});const r=await api('/auth/login',{method:'POST',body:{email:val('se'),password:val('sp')}});sess(r)},
 out:()=>{S.t=null;S.u=null;localStorage.clear();location.hash='#/me';route()},
-reg:async()=>{await api('/businesses/register',{method:'POST',body:{marketplace:'shopping',name:val('bn'),description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,offers_delivery:document.getElementById('bdl').checked}});toast('Submitted for review');route()},
+reg:async()=>{await api('/businesses/register',{method:'POST',body:{marketplace:'shopping',name:val('bn'),description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,offers_delivery:document.getElementById('bdl').checked}});S.addBusiness=false;toast('Submitted for review');route()},
 st:async(id,el)=>{const s=el.dataset.s,b={status:s};if(s==='delivered')b.code=prompt('Enter the customer\'s 6-digit delivery code');if(s==='rejected')b.reason=prompt('Reason for rejecting');if(s==='delivered'&&!b.code)return;if(s==='rejected'&&!b.reason)return;await api('/seller/orders/'+id+'/status',{method:'PATCH',body:b});route()},
 analyticsrange:(id)=>{S.analyticsDays=Number(id);route()},customerrange:(id)=>{S.customerDays=Number(id);route()},
 savepromo:async(id)=>{const el=document.getElementById('promo-'+id);if(!el)return;const raw=el.value.trim();if(raw===''){toast('Enter a discount percentage, or 0 to remove an offer');return}const pct=Number(raw);if(!Number.isInteger(pct)||pct<0||pct>90){toast('Use a whole number from 0 to 90');return}await api('/seller/promotions/'+id,{method:'PATCH',body:{discount_percent:pct}});toast(pct?'Product offer is now live':'Product offer removed');route()},
@@ -762,8 +762,9 @@ admincomm:async()=>{const d=await api('/admin/commissions-owed');return `<h2 cla
 Object.assign(A,{
 bizselect:(id)=>{S.businessId=id;localStorage.setItem('j_business_id',id);GC.clear();route()},
 stype:(id)=>{S.stype=id;route()},regt:(id)=>{S.reg=id;route()},
+regopen:()=>{S.addBusiness=true;S.reg='shop';route()},
 regsvc:async()=>{const sel=document.getElementById('bt'),opt=sel.options[sel.selectedIndex],other=opt.dataset.other==='1';if(other&&!val('bct')){toast('Please tell us your kind of service');return}
-await api('/businesses/register',{method:'POST',body:{marketplace:'services',name:val('bn'),business_type_id:Number(sel.value),custom_type:other?val('bct'):undefined,description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,on_site_service:document.getElementById('bdl').checked}});toast('Submitted for review');route()},
+await api('/businesses/register',{method:'POST',body:{marketplace:'services',name:val('bn'),business_type_id:Number(sel.value),custom_type:other?val('bct'):undefined,description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,on_site_service:document.getElementById('bdl').checked}});S.addBusiness=false;toast('Submitted for review');route()},
 booksend:async(id,el)=>{const w=val('bwhen'),at=document.getElementById('bwhere').value==='1',q=el.dataset.q==='1';if(!q&&!w){toast('Please choose a date and time');return}
 const body={service_id:id,at_customer_location:at};if(w)body.scheduled_at=new Date(w).toISOString();if(at)body.location_text=val('bltxt');const n=val('bnote');if(n)body.problem_description=n;
 const r=await api('/services/bookings',{method:'POST',body});toast('Request sent');location.hash='#/booking/'+r.booking.id},
