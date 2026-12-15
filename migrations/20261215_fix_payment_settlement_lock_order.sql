@@ -147,4 +147,11 @@ begin
 end
 $function$;
 
+
+-- Preserve server-only execution for this SECURITY DEFINER payment endpoint.
+revoke all on function public.settle_payment(text, bigint, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.settle_payment(text, bigint, text, jsonb)
+  to service_role;
+
 commit;
