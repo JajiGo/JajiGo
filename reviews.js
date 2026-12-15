@@ -188,13 +188,20 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
   }));
 
   // ---------- SELLER: see reviews of own products and reply once (editable) ----------
-  async function myShopId(uid) {
-    const { data } = await db.from('businesses').select('id').eq('owner_id', uid).eq('marketplace', 'shopping').maybeSingle();
-    if (!data) throw fail(403, 'Register a Shopping seller business first');
-    return data.id;
+  async function myShopId(req) {
+    const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    let q = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) q = q.eq('id', requestedId);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
+    if (error) throw error;
+    const rows = data || [];
+    if (!rows.length) throw fail(403, 'No shop found for this account');
+    if (!requestedId && rows.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the business you want to manage.');
+    const business = rows[0];
+    return business.id;
   }
   app.get('/api/seller/reviews', requireAuth, wrap(async (req, res) => {
-    const shop = await myShopId(req.user.id);
+    const shop = await myShopId(req);
     const { data } = await db.from('product_reviews')
       .select('id, rating, comment, tags, created_at, products(name), profiles(full_name), review_photos(image_url), review_replies(body)')
       .eq('business_id', shop).eq('status', 'visible').order('created_at', { ascending: false }).limit(100);
@@ -204,7 +211,7 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
   }));
   app.put('/api/seller/reviews/:id/reply', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ body: z.string().trim().min(2).max(1000) }), req.body);
-    const shop = await myShopId(req.user.id);
+    const shop = await myShopId(req);
     const { data: r } = await db.from('product_reviews').select('id, customer_id').eq('id', uuid(req.params.id)).eq('business_id', shop).eq('status', 'visible').maybeSingle();
     if (!r) throw fail(404, 'Review not found for your shop');
     const { data: old } = await db.from('review_replies').select('review_id').eq('review_id', r.id).maybeSingle();
@@ -291,7 +298,7 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
 
   app.put('/api/seller/shop-reviews/:id/reply', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ body:z.string().trim().min(2).max(1000) }), req.body);
-    const shop = await myShopId(req.user.id);
+    const shop = await myShopId(req);
     const { data: review } = await db.from('reviews').select('id, customer_id').eq('id',uuid(req.params.id)).eq('business_id',shop).eq('status','visible').maybeSingle();
     if (!review) throw fail(404,'Review not found for your shop');
     const { data: old } = await db.from('shop_review_replies').select('id').eq('review_id',review.id).maybeSingle();
