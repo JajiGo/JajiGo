@@ -11,17 +11,18 @@ const migration = fs.readFileSync(
 );
 
 test('payment settlement locks the order before the payment record', () => {
-  const orderLock = migration.indexOf('from orders\n  where id = v_order_id\n  for update');
-  const paymentLock = migration.indexOf('from payment_records\n  where reference = p_reference\n  for update');
+  const orderLock = migration.indexOf('from orders\\n  where id = v_order_id\\n  for update');
+  const paymentLock = migration.indexOf('from payment_records\\n  where reference = p_reference\\n  for update');
   assert.notEqual(orderLock, -1, 'order row must be locked');
   assert.notEqual(paymentLock, -1, 'payment row must be locked');
   assert.ok(orderLock < paymentLock, 'order lock must be acquired before payment lock');
 });
 
 test('payment settlement preserves duplicate and invalid-order refund guards', () => {
-  assert.match(migration, /pr\.status in \\(\'success\', \'refunded\'\\)/);
-  assert.match(migration, /status = \'success\'[\s\S]*?id <> pr\.id/);
-  assert.match(migration, /o\.status in \\(\'cancelled\', \'rejected\'\\)/);
-  assert.match(migration, /perform refund_to_wallet\\(/);
-  assert.match(migration, /perform apply_settlement\\(pr\.id\\)/);
+  assert.ok(migration.includes("if pr.status in ('success', 'refunded')"));
+  assert.ok(migration.includes("and status = 'success'"));
+  assert.ok(migration.includes("id <> pr.id"));
+  assert.ok(migration.includes("if o.status in ('cancelled', 'rejected')"));
+  assert.ok(migration.includes('perform refund_to_wallet('));
+  assert.ok(migration.includes('perform apply_settlement(pr.id)'));
 });
