@@ -24,7 +24,8 @@ function setup(db) {
   const routes=new Map(), app={
     get(p,...h){routes.set('GET '+p,h.at(-1));},
     post(p,...h){routes.set('POST '+p,h.at(-1));},
-    patch(p,...h){routes.set('PATCH '+p,h.at(-1));}
+    patch(p,...h){routes.set('PATCH '+p,h.at(-1));},
+    delete(p,...h){routes.set('DELETE '+p,h.at(-1));}
   };
   services({app,db,requireAuth:(_q,_s,n)=>n(),requireRole:()=> (_q,_s,n)=>n(),wrap:f=>f,validate:(s,d)=>s.parse(d),SUPABASE_URL:""});
   return routes;
