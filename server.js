@@ -142,7 +142,7 @@ app.post('/api/businesses/register', requireAuth, wrap(async (req, res) => {
   if (b.marketplace === 'services' && !b.business_type_id && !b.custom_type) return res.status(400).json({ error: 'Please choose your type of service' });
   const { data, error } = await db.from('businesses')
     .insert({ ...b, owner_id: req.user.id, verification: 'pending' }).select('id, marketplace, name, verification').single();
-  if (error) return res.status(error.code === '23505' ? 409 : 500).json({ error: error.code === '23505' ? 'You already have a shop or service account. One account can only be one type.' : 'Could not register business' });
+  if (error) return res.status(error.code === '23505' ? 409 : 500).json({ error: error.code === '23505' ? 'A business with this owner and marketplace already exists. The multi-business database migration must be applied before adding another business of the same type.' : 'Could not register business' });
   if (req.user.role === 'customer') {
     await db.from('profiles').update({ role: b.marketplace === 'shopping' ? 'seller' : 'provider' }).eq('id', req.user.id);
   }
