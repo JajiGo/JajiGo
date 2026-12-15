@@ -30,4 +30,6 @@ test('payment settlement preserves duplicate and invalid-order refund guards', (
   assert.ok(migration.includes("if o.status in ('cancelled', 'rejected')"));
   assert.ok(migration.includes('perform refund_to_wallet('));
   assert.ok(migration.includes('perform apply_settlement(pr.id)'));
+  assert.ok(migration.includes('revoke all on function public.settle_payment(text, bigint, text, jsonb)'));
+  assert.ok(migration.includes('to service_role;'));
 });
