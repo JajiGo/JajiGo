@@ -37,7 +37,10 @@ function harness(db) {
     app, db,
     requireAuth: (_req, _res, next) => next(),
     requireRole: () => (_req, _res, next) => next(),
-    wrap: fn => fn,
+    wrap: fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(error => {
+      if (error && error.status) return res.status(error.status).json({ error: error.message });
+      return next(error);
+    }),
     validate: (schema, data) => schema.parse(data)
   });
   return routes;
