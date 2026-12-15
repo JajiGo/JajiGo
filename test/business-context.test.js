@@ -146,7 +146,7 @@ test('supports authenticated user_id when id is not present', async () => {
   assert.equal(out.req.businessId, 'shop-1');
 });
 
-test('requires explicit selection across marketplaces when no marketplace scope is supplied', async () => {
+test('requires explicit selection when marketplace scope is omitted and owner has multiple businesses', async () => {
   const out = await run(shops, request({ user: { id: 'user-1' } }));
   assert.equal(out.res.statusCode, 409);
   assert.equal(out.res.body.error, 'BUSINESS_SELECTION_REQUIRED');
