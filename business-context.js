@@ -3,16 +3,12 @@
 /**
  * Resolve the business a signed-in owner is managing.
  *
- * The caller must pass the authenticated user id from verified auth
- * middleware and the server-side Supabase client. Never trust a user id
- * supplied by the browser.
+ * Mount after verified authentication middleware. The owner id always comes
+ * from req.user, never from browser input.
  *
- * Backwards compatibility:
- * - A request with x-business-id selects that exact owned business.
- * - A request without it succeeds only when the owner has exactly one
- *   business in the requested marketplace.
- * - Zero matches returns 404; multiple matches returns 409 and requires
- *   an explicit selection.
+ * Requests may select a business using x-business-id (preferred), or the
+ * legacy business_id body/query field. If no id is supplied, legacy
+ * single-business accounts continue to work. Multiple matches return 409.
  */
 function createBusinessContext({ supabase, logger = console } = {}) {
   if (!supabase || typeof supabase.from !== 'function') {
@@ -27,19 +23,25 @@ function createBusinessContext({ supabase, logger = console } = {}) {
           return res.status(401).json({ error: 'Authentication required' });
         }
 
-        const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query?.business_id || '').trim();
+        const requestedId = String(
+          req.get('x-business-id') ||
+          req.body?.business_id ||
+          req.query?.business_id ||
+          ''
+        ).trim();
+
         let query = supabase
           .from('businesses')
-          .select('id, owner_id, marketplace, name, status')
+          .select('id, owner_id, marketplace, name, verification')
           .eq('owner_id', ownerId);
 
         if (marketplace) query = query.eq('marketplace', marketplace);
+        if (requestedId) query = query.eq('id', requestedId);
 
-        if (requestedId) {
-          query = query.eq('id', requestedId);
-        }
+        const { data, error } = await query
+          .order('created_at', { ascending: true })
+          .limit(2);
 
-        const { data, error } = await query.order('created_at', { ascending: true }).limit(2);
         if (error) {
           logger.error?.('[business-context] lookup failed', error);
           return res.status(500).json({ error: 'Unable to load business' });
@@ -54,15 +56,17 @@ function createBusinessContext({ supabase, logger = console } = {}) {
           return res.status(409).json({
             error: 'BUSINESS_SELECTION_REQUIRED',
             message: 'Select which business you want to manage.',
-            businesses: businesses.map(({ id, name, marketplace, status }) => ({
-              id, name, marketplace, status
+            businesses: businesses.map(({ id, name, marketplace, verification }) => ({
+              id, name, marketplace, verification
             }))
           });
         }
 
         const business = businesses[0];
         if (marketplace && business.marketplace !== marketplace) {
-          return res.status(403).json({ error: 'This business is not available in this dashboard' });
+          return res.status(403).json({
+            error: 'This business is not available in this dashboard'
+          });
         }
 
         req.business = business;
