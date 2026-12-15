@@ -103,8 +103,22 @@ app.post('/api/auth/refresh', authLimiter, wrap(async (req, res) => {
 }));
 
 app.get('/api/me', requireAuth, wrap(async (req, res) => {
-  const { data: businesses } = await db.from('businesses').select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified, public_id').eq('owner_id', req.user.id);
-  res.json({ user: { id: req.user.id, email: req.user.email, full_name: req.user.full_name, phone: req.user.phone, role: req.user.role, public_id: req.user.public_id }, businesses: businesses || [] });
+  const { data: businesses, error } = await db.from('businesses')
+    .select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified, public_id, created_at')
+    .eq('owner_id', req.user.id)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  res.json({
+    user: {
+      id: req.user.id,
+      email: req.user.email,
+      full_name: req.user.full_name,
+      phone: req.user.phone,
+      role: req.user.role,
+      public_id: req.user.public_id
+    },
+    businesses: businesses || []
+  });
 }));
 
 // Register a Shopping seller OR a Services provider (separate records, separate approval)
