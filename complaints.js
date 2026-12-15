@@ -61,8 +61,14 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
   // ---------- lists ----------
   app.get('/api/complaints', requireAuth, wrap(async (req, res) => {
     if (req.query.scope === 'business') {
-      const { data: biz } = await db.from('businesses').select('id').eq('owner_id', req.user.id).maybeSingle();
-      if (!biz) return res.json({ complaints: [] });
+      const requestedId = String(req.get('x-business-id') || req.query.business_id || '').trim();
+      let bizQuery = db.from('businesses').select('id').eq('owner_id', req.user.id);
+      if (requestedId) bizQuery = bizQuery.eq('id', requestedId);
+      const { data: businesses, error: bizError } = await bizQuery.order('created_at', { ascending: true }).limit(2);
+      if (bizError) throw bizError;
+      if (!businesses || !businesses.length) return res.json({ complaints: [] });
+      if (!requestedId && businesses.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the business whose complaints you want to view.');
+      const biz = businesses[0];
       const { data } = await db.from('complaints').select('id, ref, category, status, created_at, profiles(full_name)').eq('business_id', biz.id).order('created_at', { ascending: false }).limit(50);
       return res.json({ complaints: (data || []).map((x) => ({ id: x.id, ref: x.ref, category: x.category, status: x.status, created_at: x.created_at, who: shortName(x.profiles && x.profiles.full_name) })) });
     }
