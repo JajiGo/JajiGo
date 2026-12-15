@@ -160,8 +160,16 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
     let out = null;
     if (code.startsWith('JC')) {
       const { data: p } = await db.from('profiles').select('id, full_name, phone, role, is_active, public_id, created_at').eq('public_id', code).maybeSingle();
-      if (p) { const { data: u } = await db.auth.admin.getUserById(p.id); const { data: biz } = await db.from('businesses').select('name, marketplace, verification, public_id').eq('owner_id', p.id).maybeSingle();
-        out = { kind: 'customer', name: p.full_name, public_id: p.public_id, phone: p.phone, email: u && u.user ? u.user.email : null, role: p.role, active: p.is_active, joined: p.created_at, business: biz || null }; }
+      if (p) {
+        const { data: u } = await db.auth.admin.getUserById(p.id);
+        const { data: businesses, error: businessError } = await db.from('businesses')
+          .select('id, name, marketplace, verification, public_id')
+          .eq('owner_id', p.id).order('created_at', { ascending: true });
+        if (businessError) throw businessError;
+        out = { kind: 'customer', name: p.full_name, public_id: p.public_id, phone: p.phone,
+          email: u && u.user ? u.user.email : null, role: p.role, active: p.is_active,
+          joined: p.created_at, businesses: businesses || [] };
+      }
     } else {
       const { data: b } = await db.from('businesses').select('id, name, marketplace, verification, public_id, phone, address, owner_id').eq('public_id', code).maybeSingle();
       if (b) { const { data: p } = await db.from('profiles').select('full_name, phone, public_id').eq('id', b.owner_id).single(); const { data: u } = await db.auth.admin.getUserById(b.owner_id);
