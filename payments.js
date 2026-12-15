@@ -230,8 +230,14 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Wallets (read only; money only moves inside the database functions) ----------
   app.get('/api/wallet', requireAuth, wrap(async (req, res) => {
-    const { data: shop } = await db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping').maybeSingle();
-    if (!shop) throw fail(403, 'Register a Shopping seller business first');
+    const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
+    const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
+    if (shopError) throw shopError;
+    if (!shops || !shops.length) throw fail(403, 'Register a Shopping seller business first');
+    if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose wallet you want to view.');
+    const shop = shops[0];
     const { data: w } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('business_id', shop.id).maybeSingle();
     const { data: tx } = w ? await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30) : { data: [] };
     const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled').eq('business_id', shop.id);
