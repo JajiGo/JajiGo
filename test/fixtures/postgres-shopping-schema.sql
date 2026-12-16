@@ -131,8 +131,17 @@ create table public.commission_records (
 );
 create table public.payment_records (
   id uuid primary key default gen_random_uuid(),
+  reference text not null unique,
+  marketplace public.marketplace not null,
   order_id uuid,
-  status text not null default 'success'
+  customer_id uuid not null,
+  amount_kobo bigint not null,
+  status public.pay_status not null default 'success',
+  mode public.pay_mode not null,
+  channel text,
+  verified_at timestamptz,
+  raw_response jsonb,
+  created_at timestamptz default now()
 );
 create table public.financial_audit_log (
   id uuid primary key default gen_random_uuid(),
