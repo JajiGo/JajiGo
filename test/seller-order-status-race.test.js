@@ -17,9 +17,9 @@ test('seller status transition verifies its conditional update changed one row',
   assert.match(route, /if \(!updated\) throw fail\(409,/);
 });
 
-test('a losing concurrent status request cannot restore stock or notify', () => {
+test('a losing concurrent status request cannot send a notification or perform stock side effects', () => {
   const guard = route.indexOf("if (!updated) throw fail(409");
-  const restore = route.indexOf("await restoreStock(o.id)");
   const notify = route.indexOf("await notify(o.customer_id");
-  assert.ok(guard >= 0 && restore > guard && notify > guard);
+  assert.ok(guard >= 0 && notify > guard);
+  assert.doesNotMatch(route, /restoreStock\\(/);
 });
