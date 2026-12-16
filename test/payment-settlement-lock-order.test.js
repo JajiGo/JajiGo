@@ -27,6 +27,9 @@ test('payment settlement preserves duplicate and invalid-order refund guards', (
   assert.ok(migration.includes("pr.marketplace::text <> 'shopping'"));
   assert.ok(migration.includes("pr.mode::text <> 'jajigo_collects'"));
   assert.ok(migration.includes("b.marketplace::text = 'shopping'"));
+  assert.ok(migration.includes("'unsupported_payment_scope'"));
+  assert.ok(migration.includes("'payment_unsupported_scope_refunded'"));
+  assert.ok(migration.includes("return jsonb_build_object('status', 'refunded_to_wallet'"));
   assert.ok(migration.includes("if pr.status in ('success', 'refunded')"));
   assert.ok(migration.includes("and status = 'success'"));
   assert.ok(migration.includes("id <> pr.id"));
@@ -35,4 +38,11 @@ test('payment settlement preserves duplicate and invalid-order refund guards', (
   assert.ok(migration.includes('perform apply_settlement(pr.id)'));
   assert.ok(migration.includes('revoke all on function public.settle_payment(text, bigint, text, jsonb)'));
   assert.ok(migration.includes('to service_role;'));
+});
+
+
+test('Paystack initialization refuses non-Shopping orders before creating a payment', () => {
+  const paymentsSource = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
+  assert.ok(paymentsSource.includes("businesses(marketplace)"));
+  assert.ok(paymentsSource.includes("o.businesses.marketplace !== 'shopping'"));
 });
