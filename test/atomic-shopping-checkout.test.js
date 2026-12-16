@@ -51,16 +51,19 @@ test('browser reuses checkout key after uncertain network result and clears it w
   assert.match(frontend, /clearCheckoutRequestKey\(\)/);
 });
 
-test('cancellation and rejection restore stock in the database transaction', () => {
-  const stockMigration = fs.readFileSync(
-    path.join(__dirname, '..', 'migrations', '20261216_restore_shopping_stock_in_cancellation_trigger.sql'),
+test('cancellation and rejection restore stock atomically through a backward-compatible RPC', () => {
+  const cancelMigration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261216_cancel_shopping_order_atomic.sql'),
     'utf8'
   );
-  assert.match(stockMigration, /after update of status on public\.orders/i);
-  assert.match(stockMigration, /new\.status in \('cancelled', 'rejected'\)/i);
-  assert.match(stockMigration, /old\.status in \('pending', 'accepted', 'preparing'\)/i);
-  assert.match(stockMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
-  assert.doesNotMatch(shopping, /restoreStock\(/);
+  assert.match(cancelMigration, /create or replace function public\\.cancel_shopping_order_atomic/);
+  assert.match(cancelMigration, /where id = p_order_id[\\s\\S]*and customer_id = p_customer_id/);
+  assert.match(cancelMigration, /and business_id = p_business_id/);
+  assert.match(cancelMigration, /and status = p_expected_status/);
+  assert.match(cancelMigration, /update public\\.products[\\s\\S]*set stock = p\\.stock \\+ x\\.quantity/i);
+  assert.match(cancelMigration, /grant execute[\\s\\S]*to service_role/i);
+  assert.match(shopping, /rpc\\('cancel_shopping_order_atomic'/);
+  assert.doesNotMatch(shopping, /restoreStock\\(/);
 });
 
 test('checkout delivery codes use cryptographic randomness', () => {
