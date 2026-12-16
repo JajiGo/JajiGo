@@ -99,7 +99,7 @@ begin
     join public.businesses b on b.id = p.business_id
     where c.customer_id = p_customer_id
     order by p.id
-    for update of c, p
+    for update of c, p, b
   loop
     v_line_count := v_line_count + 1;
     if v_item.marketplace <> 'shopping' or v_item.verification <> 'approved'
