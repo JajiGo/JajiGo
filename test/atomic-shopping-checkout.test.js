@@ -22,7 +22,8 @@ test('atomic checkout RPC performs all shop orders inside one database function'
 test('checkout is all-or-nothing and idempotent for a customer request key', () => {
   assert.match(migration, /unique \(customer_id, request_key\)/i);
   assert.match(migration, /on conflict \(customer_id, request_key\) do nothing/i);
-  assert.match(migration, /return v_response \|\| jsonb_build_object\('replayed', true\)/i);
+  assert.match(migration, /'replayed', true/i);
+  assert.match(migration, /jsonb_array_elements\\(v_response->'orders'\\)/i);
   assert.match(migration, /set response = v_response/i);
   assert.match(migration, /CHECKOUT_STOCK/i);
   assert.match(migration, /CHECKOUT_UNAVAILABLE/i);
