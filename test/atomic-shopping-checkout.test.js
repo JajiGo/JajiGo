@@ -62,6 +62,8 @@ test('cancellation and rejection restore stock atomically through a backward-com
   assert.match(cancelMigration, /and status = p_expected_status/);
   assert.match(cancelMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
   assert.match(cancelMigration, /grant execute[\s\S]*to service_role/i);
+  assert.match(cancelMigration, /p_target_status is null/);
+  assert.match(cancelMigration, /marketplace::text = 'shopping'/);
   assert.match(shopping, /rpc\('cancel_shopping_order_atomic'/);
   assert.doesNotMatch(shopping, /restoreStock\(/);
 });
