@@ -104,11 +104,14 @@ test('wallet credit for all checkout orders is one atomic database transaction',
   const payments = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
   const frontend = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(creditMigration, /create or replace function public\.apply_shopping_checkout_credit/);
+  assert.match(creditMigration, /p_use boolean default true/);
+  assert.match(creditMigration, /else 0[\s\S]*end;/);
   assert.match(creditMigration, /order by o\.id[\s\S]*for update of o/i);
   assert.match(creditMigration, /from public\.wallet_accounts[\s\S]*for update/i);
   assert.match(creditMigration, /perform public\.settle_credit_order/);
   assert.match(creditMigration, /grant execute[\s\S]*to service_role/i);
   assert.match(payments, /db\.rpc\('apply_shopping_checkout_credit'/);
+  assert.match(payments, /p_use: use/);
   assert.doesNotMatch(payments, /for \(const o of body\.orders\)/);
   assert.match(frontend, /credits\.every\(x=>x\.paid\)/);
 });
