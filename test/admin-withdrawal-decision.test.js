@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const payments = require('../payments');
+const fs = require('node:fs');
+const path = require('node:path');
 
 function harness(rpcResult = { error: null }) {
   const routes = new Map();
@@ -70,4 +72,14 @@ test('already-decided withdrawals are not treated as a second successful decisio
   const route = h.routes.get('PATCH /api/admin/withdrawals/:id').at(-1);
   await assert.rejects(route(request('paid'), response()), /already decided/);
   assert.equal(h.rpcCalls.length, 1);
+});
+
+test('migration keeps withdrawal decision atomic and prevents duplicate wallet refunds', () => {
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261215_enable_multiple_businesses_per_owner.sql'), 'utf8');
+  assert.match(migration, /create or replace function public\\.decide_withdrawal/);
+  assert.match(migration, /for update;/);
+  assert.match(migration, /if wr\\.status <> 'pending' then raise exception 'already_decided'/);
+  assert.match(migration, /set available_kobo = available_kobo \\+ wr\\.amount_kobo/);
+  assert.match(migration, /revoke all on function public\\.decide_withdrawal[\\s\\S]*from public, anon, authenticated/);
+  assert.match(migration, /grant execute on function public\\.decide_withdrawal[\\s\\S]*to service_role/);
 });
