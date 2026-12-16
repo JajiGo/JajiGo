@@ -167,9 +167,20 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.post('/api/shopping/orders/:id/cancel', requireAuth, wrap(async (req, res) => {
-    const { data } = await db.from('orders').update({ status: 'cancelled', cancel_reason: 'Cancelled by customer', updated_at: new Date().toISOString() })
-      .eq('id', req.params.id).eq('customer_id', req.user.id).eq('status', 'pending').select('id, business_id').maybeSingle();
-    if (!data) throw fail(400, 'Only pending orders can be cancelled');
+    const { data, error } = await db.rpc('cancel_shopping_order_atomic', {
+      p_order_id: req.params.id,
+      p_customer_id: req.user.id,
+      p_business_id: null,
+      p_expected_status: 'pending',
+      p_target_status: 'cancelled',
+      p_reason: 'Cancelled by customer',
+    });
+    if (error) {
+      if (String(error.message || '').startsWith('ORDER_STATUS_CONFLICT:')) throw fail(409, 'This order can no longer be cancelled.');
+      if (String(error.message || '').startsWith('ORDER_CANCEL_INVALID:')) throw fail(400, 'Only pending orders can be cancelled.');
+      throw error;
+    }
+    if (!data?.id) throw fail(409, 'This order can no longer be cancelled.');
     res.json({ ok: true });
   }));
 
@@ -212,11 +223,26 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     if (b.status === 'on_the_way' && o.fulfilment !== 'delivery') throw fail(400, 'Pickup orders cannot go out for delivery');
     if (['rejected', 'cancelled'].includes(b.status) && !b.reason) throw fail(400, 'A reason is required');
     if (b.status === 'delivered' && b.code !== o.delivery_code) throw fail(400, 'Wrong delivery code. Ask the customer for the code in their app.');
-    const { data: updated, error } = await db.from('orders').update({ status: b.status, cancel_reason: b.reason || null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('status', o.status).select('id').maybeSingle();
-    if (error) throw error;
-    // Another request may have changed the order after the read above. Only the
-    // request that actually changes the status may restore stock or notify.
-    if (!updated) throw fail(409, 'Order status changed. Refresh and try again.');
+    if (['rejected', 'cancelled'].includes(b.status)) {
+      const { data: cancelled, error } = await db.rpc('cancel_shopping_order_atomic', {
+        p_order_id: o.id,
+        p_customer_id: null,
+        p_business_id: shop.id,
+        p_expected_status: o.status,
+        p_target_status: b.status,
+        p_reason: b.reason,
+      });
+      if (error) {
+        if (String(error.message || '').startsWith('ORDER_STATUS_CONFLICT:')) throw fail(409, 'Order status changed. Refresh and try again.');
+        if (String(error.message || '').startsWith('ORDER_CANCEL_INVALID:')) throw fail(400, 'This order cannot be cancelled at this stage.');
+        throw error;
+      }
+      if (!cancelled?.id) throw fail(409, 'Order status changed. Refresh and try again.');
+    } else {
+      const { data: updated, error } = await db.from('orders').update({ status: b.status, cancel_reason: null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('status', o.status).select('id').maybeSingle();
+      if (error) throw error;
+      if (!updated) throw fail(409, 'Order status changed. Refresh and try again.');
+    }
     await notify(o.customer_id, 'Order update', `Your order is now: ${b.status.replace(/_/g, ' ')}`, 'order');
     res.json({ ok: true });
   }));
