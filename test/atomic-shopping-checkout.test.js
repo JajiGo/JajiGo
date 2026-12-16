@@ -56,14 +56,14 @@ test('cancellation and rejection restore stock atomically through a backward-com
     path.join(__dirname, '..', 'migrations', '20261216_cancel_shopping_order_atomic.sql'),
     'utf8'
   );
-  assert.match(cancelMigration, /create or replace function public\\.cancel_shopping_order_atomic/);
-  assert.match(cancelMigration, /where id = p_order_id[\\s\\S]*and customer_id = p_customer_id/);
+  assert.match(cancelMigration, /create or replace function public\.cancel_shopping_order_atomic/);
+  assert.match(cancelMigration, /where id = p_order_id[\s\S]*and customer_id = p_customer_id/);
   assert.match(cancelMigration, /and business_id = p_business_id/);
   assert.match(cancelMigration, /and status = p_expected_status/);
-  assert.match(cancelMigration, /update public\\.products[\\s\\S]*set stock = p\\.stock \\+ x\\.quantity/i);
-  assert.match(cancelMigration, /grant execute[\\s\\S]*to service_role/i);
-  assert.match(shopping, /rpc\\('cancel_shopping_order_atomic'/);
-  assert.doesNotMatch(shopping, /restoreStock\\(/);
+  assert.match(cancelMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
+  assert.match(cancelMigration, /grant execute[\s\S]*to service_role/i);
+  assert.match(shopping, /rpc\('cancel_shopping_order_atomic'/);
+  assert.doesNotMatch(shopping, /restoreStock\(/);
 });
 
 test('checkout delivery codes use cryptographic randomness', () => {
