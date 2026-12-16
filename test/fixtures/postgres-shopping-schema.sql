@@ -16,7 +16,7 @@ do $$ begin create type public.marketplace as enum ('shopping','services'); exce
 do $$ begin create type public.verify_status as enum ('pending','approved','rejected'); exception when duplicate_object then null; end $$;
 do $$ begin create type public.fulfil_type as enum ('delivery','pickup'); exception when duplicate_object then null; end $$;
 do $$ begin create type public.order_status as enum ('pending','accepted','preparing','ready','on_the_way','delivered','completed','cancelled','rejected'); exception when duplicate_object then null; end $$;
-do $$ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $$;
+do $ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $;\ndo $ begin create type public.pay_status as enum ('pending','success','failed','refunded'); exception when duplicate_object then null; end $;
 
 create table public.profiles (id uuid primary key, full_name text not null default 'Test User');
 create table public.businesses (
