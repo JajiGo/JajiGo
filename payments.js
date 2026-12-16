@@ -78,10 +78,10 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- JajiGo Wallet credit on an order (partial or full) ----------
   async function applyCredit(orderId, userId, use) {
-    if (!use) throw fail(400, 'Wallet credit can only be applied through the checkout credit flow.');
     const { data, error } = await db.rpc('apply_shopping_checkout_credit', {
       p_customer_id: userId,
       p_order_ids: [orderId],
+      p_use: use,
     });
     if (error) throw fail(400, /cannot take credit|CHECKOUT_CREDIT_INVALID/.test(error.message) ? 'Credit can only be changed on an unpaid, open Shopping order.' : 'Could not apply your wallet credit');
     const result = Array.isArray(data) ? data[0] : null;
@@ -104,6 +104,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
             const { data, error } = await db.rpc('apply_shopping_checkout_credit', {
               p_customer_id: req.user.id,
               p_order_ids: body.orders.map((o) => o.id),
+              p_use: true,
             });
             if (error) {
               console.error('atomic checkout credit failed', error.message);
