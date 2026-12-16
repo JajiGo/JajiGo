@@ -51,6 +51,7 @@ function harness(db) {
 function request(businessId = '', role = 'customer') {
   return {
     user: { id: 'owner-1', role },
+    params: { id: 'c-service' },
     query: { scope: 'business' },
     body: {},
     get(name) { return name === 'x-business-id' ? businessId : ''; }
