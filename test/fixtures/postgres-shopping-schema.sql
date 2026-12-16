@@ -1,0 +1,166 @@
+-- Minimal PostgreSQL 17 integration schema for the Shopping checkout/refund migrations.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+do $$ begin
+  create role anon nologin;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create role authenticated nologin;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create role service_role nologin;
+exception when duplicate_object then null; end $$;
+
+do $$ begin create type public.marketplace as enum ('shopping','services'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.verify_status as enum ('pending','approved','rejected'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.fulfil_type as enum ('delivery','pickup'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.order_status as enum ('pending','accepted','preparing','ready','on_the_way','delivered','completed','cancelled','rejected'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $$;
+
+create table public.profiles (id uuid primary key, full_name text not null default 'Test User');
+create table public.businesses (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null,
+  marketplace public.marketplace not null,
+  name text not null,
+  verification public.verify_status not null default 'approved'
+);
+create table public.products (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  name text not null,
+  price_kobo bigint not null,
+  discount_percent integer default 0,
+  stock integer not null default 0,
+  is_available boolean default true,
+  is_approved boolean default true,
+  is_morning_rush boolean default false
+);
+create table public.shopping_cart_items (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.profiles(id),
+  product_id uuid not null references public.products(id),
+  quantity integer not null
+);
+create table public.platform_settings (key text primary key, value jsonb not null);
+create table public.promotion_events (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  product_id uuid not null references public.products(id),
+  visitor_key uuid not null,
+  event_type text not null,
+  order_id uuid,
+  event_day date not null default current_date,
+  created_at timestamptz not null default now()
+);
+create unique index promotion_purchase_once_idx
+  on public.promotion_events(product_id, order_id)
+  where event_type = 'purchase' and order_id is not null;
+
+create table public.orders (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.profiles(id),
+  business_id uuid not null references public.businesses(id),
+  status public.order_status not null default 'pending',
+  fulfilment public.fulfil_type not null,
+  is_morning_rush boolean default false,
+  scheduled_for timestamptz,
+  subtotal_kobo bigint not null,
+  delivery_fee_kobo bigint not null default 0,
+  packaging_fee_kobo bigint not null default 0,
+  discount_kobo bigint not null default 0,
+  total_kobo bigint not null,
+  promo_code text,
+  delivery_address text,
+  delivery_code text,
+  cancel_reason text,
+  payment_status text not null default 'unpaid',
+  credit_applied_kobo bigint not null default 0,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+create table public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders(id),
+  product_id uuid references public.products(id),
+  name text not null,
+  unit_price_kobo bigint not null,
+  quantity integer not null
+);
+create table public.shopping_checkout_requests (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.profiles(id) on delete cascade,
+  request_key uuid not null,
+  response jsonb,
+  created_at timestamptz not null default now(),
+  unique(customer_id, request_key)
+);
+
+create table public.wallet_accounts (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null,
+  business_id uuid,
+  pending_kobo bigint not null default 0,
+  available_kobo bigint not null default 0
+);
+create table public.wallet_transactions (
+  id uuid primary key default gen_random_uuid(),
+  wallet_id uuid not null references public.wallet_accounts(id),
+  payment_id uuid,
+  kind text not null,
+  amount_kobo bigint not null,
+  note text,
+  created_at timestamptz default now()
+);
+create table public.commission_records (
+  id uuid primary key default gen_random_uuid(),
+  payment_id uuid,
+  business_id uuid not null,
+  gross_kobo bigint not null,
+  rate_percent numeric not null,
+  commission_kobo bigint not null,
+  net_kobo bigint not null,
+  mode public.pay_mode not null,
+  settled boolean default false,
+  created_at timestamptz default now(),
+  order_id uuid,
+  voided boolean not null default false,
+  booking_id uuid
+);
+create table public.payment_records (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid,
+  status text not null default 'success'
+);
+create table public.financial_audit_log (
+  id uuid primary key default gen_random_uuid(),
+  action text not null,
+  entity text not null,
+  entity_id text not null,
+  details jsonb
+);
+
+create or replace function public.customer_wallet_id(p_customer_id uuid)
+returns uuid language sql stable as $$
+  select id from public.wallet_accounts where owner_id = p_customer_id and business_id is null limit 1
+$$;
+
+create or replace function public.refund_to_wallet(
+  p_customer_id uuid, p_amount bigint, p_order_id uuid, p_payment_id uuid,
+  p_kind text, p_note text
+) returns void language plpgsql as $$
+begin
+  update public.wallet_accounts
+  set available_kobo = available_kobo + p_amount
+  where owner_id = p_customer_id and business_id is null;
+end;
+$$;
+
+create or replace function public.apply_morning_packaging()
+returns trigger language plpgsql as $$ begin return new; end $$;
+create or replace function public.orders_cancel_money()
+returns trigger language plpgsql as $$ begin return new; end $$;
+create trigger orders_cancel_money_trg
+after update of status on public.orders
+for each row execute function public.orders_cancel_money();
