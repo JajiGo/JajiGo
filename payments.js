@@ -78,15 +78,15 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- JajiGo Wallet credit on an order (partial or full) ----------
   async function applyCredit(orderId, userId, use) {
-    const { data, error } = await db.rpc('apply_order_credit', { p_order: orderId, p_customer: userId, p_use: use });
-    if (error) throw fail(400, /cannot take credit/.test(error.message) ? 'Credit can only be changed on an unpaid, open order.' : 'Could not apply your wallet credit');
-    let paid = false;
-    if (use && data.cash_due_kobo === 0) {            // credit covers everything: settle without a card
-      const r = await db.rpc('settle_credit_order', { p_order: orderId, p_customer: userId });
-      if (r.error) throw fail(400, 'Could not complete the wallet payment');
-      paid = true;
-    }
-    return { credit_kobo: data.credit_kobo, cash_due_kobo: data.cash_due_kobo, paid };
+    if (!use) throw fail(400, 'Wallet credit can only be applied through the checkout credit flow.');
+    const { data, error } = await db.rpc('apply_shopping_checkout_credit', {
+      p_customer_id: userId,
+      p_order_ids: [orderId],
+    });
+    if (error) throw fail(400, /cannot take credit|CHECKOUT_CREDIT_INVALID/.test(error.message) ? 'Credit can only be changed on an unpaid, open Shopping order.' : 'Could not apply your wallet credit');
+    const result = Array.isArray(data) ? data[0] : null;
+    if (!result) throw fail(400, 'Could not read the wallet credit result');
+    return { credit_kobo: result.credit_kobo, cash_due_kobo: result.cash_due_kobo, paid: result.paid === true };
   }
   app.post('/api/orders/:id/credit', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ use: z.boolean() }), req.body);
