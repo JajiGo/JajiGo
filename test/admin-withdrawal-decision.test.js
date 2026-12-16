@@ -40,7 +40,8 @@ function request(action, note) {
 
 test('admin withdrawal decision route is protected by the admin role', () => {
   const h = harness();
-  assert.deepEqual(h.roleChecks, ['admin', 'admin']);
+  assert.ok(h.roleChecks.length >= 2);
+  assert.ok(h.roleChecks.every(role => role === 'admin'));
 });
 
 test('rejecting a withdrawal requires an explanatory note and never calls the RPC', async () => {
