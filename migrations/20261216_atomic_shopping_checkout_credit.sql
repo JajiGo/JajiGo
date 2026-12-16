@@ -24,6 +24,7 @@ declare
   v_settlement jsonb;
 begin
   if p_customer_id is null
+     or p_use is null
      or p_order_ids is null
      or cardinality(p_order_ids) < 1
      or cardinality(p_order_ids) > 50
