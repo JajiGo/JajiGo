@@ -91,10 +91,84 @@ begin
 end
 $function$;
 
+-- Keep admin decisions atomic and auditable. The row lock makes repeated
+-- paid/reject requests mutually exclusive; rejection refunds the wallet once.
+create or replace function public.decide_withdrawal(
+  p_id uuid,
+  p_admin uuid,
+  p_action text,
+  p_note text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  wr withdrawal_requests;
+  owner uuid;
+  business uuid;
+begin
+  if p_action not in ('paid', 'reject') then
+    raise exception 'bad action';
+  end if;
+  if p_admin is null then
+    raise exception 'admin_required';
+  end if;
+
+  select * into wr
+  from withdrawal_requests
+  where id = p_id
+  for update;
+  if not found then raise exception 'not found'; end if;
+  if wr.status <> 'pending' then raise exception 'already_decided'; end if;
+
+  select owner_id, business_id into owner, business
+  from wallet_accounts
+  where id = wr.wallet_id;
+  if owner is null then raise exception 'wallet_not_found'; end if;
+
+  if p_action = 'paid' then
+    update withdrawal_requests
+    set status = 'paid', paid_at = now(), admin_note = p_note
+    where id = p_id and status = 'pending';
+    if not found then raise exception 'already_decided'; end if;
+    insert into notifications (user_id, title, body, kind)
+    values (owner, 'Withdrawal paid', 'Your withdrawal has been sent to your bank account.', 'withdrawal');
+  else
+    update withdrawal_requests
+    set status = 'rejected', admin_note = p_note
+    where id = p_id and status = 'pending';
+    if not found then raise exception 'already_decided'; end if;
+    update wallet_accounts
+    set available_kobo = available_kobo + wr.amount_kobo
+    where id = wr.wallet_id;
+    insert into wallet_transactions (wallet_id, kind, amount_kobo, note)
+    values (wr.wallet_id, 'adjustment', wr.amount_kobo, 'Withdrawal rejected, money returned');
+    insert into notifications (user_id, title, body, kind)
+    values (owner, 'Withdrawal rejected', coalesce(p_note, 'Your money is back in your JajiGo Wallet.'), 'withdrawal');
+  end if;
+
+  insert into financial_audit_log (actor_id, action, entity, entity_id, details)
+  values (
+    p_admin,
+    'withdrawal_' || p_action,
+    'withdrawal_requests',
+    p_id::text,
+    jsonb_build_object('note', p_note, 'amount_kobo', wr.amount_kobo,
+                       'wallet_id', wr.wallet_id, 'business_id', business)
+  );
+  return jsonb_build_object('status', p_action, 'withdrawal_id', p_id);
+end
+$function$;
+
 -- These SECURITY DEFINER functions must only be callable by the trusted
 -- server-side service role, never directly by public browser clients.
 revoke all on function public.request_seller_withdrawal(uuid, bigint, text, text, text)
   from public, anon, authenticated;
+revoke all on function public.decide_withdrawal(uuid, uuid, text, text)
+  from public, anon, authenticated;
+grant execute on function public.decide_withdrawal(uuid, uuid, text, text)
+  to service_role;
 revoke all on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text)
   from public, anon, authenticated;
 grant execute on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text)
