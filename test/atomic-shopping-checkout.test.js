@@ -108,6 +108,7 @@ test('wallet credit for all checkout orders is one atomic database transaction',
   assert.match(creditMigration, /else 0[\s\S]*end;/);
   assert.match(creditMigration, /order by o\.id[\s\S]*for update of o/i);
   assert.match(creditMigration, /from public\.wallet_accounts[\s\S]*for update/i);
+  assert.ok(creditMigration.indexOf('perform wa.id') < creditMigration.indexOf('v_wallet_id := public.customer_wallet_id'));
   assert.match(creditMigration, /v_settlement := public\.settle_credit_order/);
   assert.match(creditMigration, /grant execute[\s\S]*to service_role/i);
   assert.match(payments, /db\.rpc\('apply_shopping_checkout_credit'/);
