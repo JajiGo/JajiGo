@@ -150,7 +150,7 @@ begin
 
     v_delivery_fee := case when p_fulfilment = 'delivery' then v_base_fee else 0 end;
 
-    v_code_bytes := gen_random_bytes(4);
+    v_code_bytes := extensions.gen_random_bytes(4);
     v_delivery_code := (100000 + ((get_byte(v_code_bytes, 0)::bigint * 16777216) +
       (get_byte(v_code_bytes, 1)::bigint * 65536) +
       (get_byte(v_code_bytes, 2)::bigint * 256) +
