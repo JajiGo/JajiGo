@@ -72,7 +72,22 @@ begin
     if v_response is null then
       raise exception using message = 'CHECKOUT_IN_PROGRESS: retry shortly', errcode = 'P0001';
     end if;
-    return v_response || jsonb_build_object('replayed', true);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', o.id,
+      'status', o.status,
+      'total_kobo', o.total_kobo,
+      'business_id', o.business_id,
+      'payment_status', o.payment_status,
+      'credit_applied_kobo', o.credit_applied_kobo
+    ) order by x.ordinality), '[]'::jsonb)
+    into v_orders
+    from jsonb_array_elements(v_response->'orders') with ordinality as x(value, ordinality)
+    join public.orders o on o.id = (x.value->>'id')::uuid;
+    return jsonb_build_object(
+      'orders', v_orders,
+      'message', coalesce(v_response->>'message', 'Order placed. Payment comes in a later step.'),
+      'replayed', true
+    );
   end if;
 
   select count(*) into v_cart_count
@@ -205,7 +220,9 @@ begin
       'id', v_order.id,
       'status', v_order.status,
       'total_kobo', v_order.total_kobo,
-      'business_id', v_order.business_id
+      'business_id', v_order.business_id,
+      'payment_status', v_order.payment_status,
+      'credit_applied_kobo', v_order.credit_applied_kobo
     ));
   end loop;
 
