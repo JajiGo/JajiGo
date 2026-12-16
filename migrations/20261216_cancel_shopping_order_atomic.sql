@@ -19,7 +19,7 @@ declare
   v_order_id uuid;
   v_status public.order_status;
 begin
-  if p_order_id is null
+  if p_order_id is null or p_target_status is null or p_expected_status is null
      or p_target_status not in ('cancelled', 'rejected')
      or p_expected_status not in ('pending', 'accepted', 'preparing') then
     raise exception using message = 'ORDER_CANCEL_INVALID: invalid cancellation transition', errcode = 'P0001';
@@ -45,8 +45,12 @@ begin
     if p_target_status = 'cancelled' and p_expected_status not in ('accepted', 'preparing') then
       raise exception using message = 'ORDER_CANCEL_INVALID: order cannot be cancelled at this stage', errcode = 'P0001';
     end if;
-    if coalesce(length(p_reason), 0) = 0 or length(p_reason) > 300 then
+    if coalesce(length(trim(p_reason)), 0) = 0 or length(trim(p_reason)) > 300 then
       raise exception using message = 'ORDER_CANCEL_INVALID: a reason is required', errcode = 'P0001';
+    end if;
+
+    if not exists (select 1 from public.businesses where id = p_business_id and marketplace::text = 'shopping') then
+      raise exception using message = 'ORDER_CANCEL_INVALID: Shopping business not found', errcode = 'P0001';
     end if;
 
     update public.orders
