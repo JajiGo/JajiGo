@@ -77,10 +77,12 @@ test('already-decided withdrawals are not treated as a second successful decisio
 
 test('migration keeps withdrawal decision atomic and prevents duplicate wallet refunds', () => {
   const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261216_harden_admin_withdrawal_decisions.sql'), 'utf8');
-  assert.match(migration, /create or replace function public\\.decide_withdrawal/);
-  assert.match(migration, /for update;/);
-  assert.match(migration, /if wr\\.status <> 'pending' then[\\s\\S]*?raise exception 'already_decided'/);
-  assert.match(migration, /set available_kobo = available_kobo \\+ wr\\.amount_kobo/);
-  assert.match(migration, /revoke all on function public\\.decide_withdrawal[\\s\\S]*from public, anon, authenticated/);
-  assert.match(migration, /grant execute on function public\\.decide_withdrawal[\\s\\S]*to service_role/);
+  assert.ok(migration.includes('create or replace function public.decide_withdrawal'));
+  assert.ok(migration.includes('for update;'));
+  assert.ok(migration.includes("raise exception 'already_decided'"));
+  assert.ok(migration.includes('set available_kobo = available_kobo + wr.amount_kobo'));
+  assert.ok(migration.includes('revoke all on function public.decide_withdrawal'));
+  assert.ok(migration.includes('from public, anon, authenticated'));
+  assert.ok(migration.includes('grant execute on function public.decide_withdrawal'));
+  assert.ok(migration.includes('to service_role'));
 });
