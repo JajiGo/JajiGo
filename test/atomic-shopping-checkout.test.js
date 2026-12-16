@@ -49,3 +49,15 @@ test('browser reuses checkout key after uncertain network result and clears it w
   assert.match(frontend, /checkout_key:key/);
   assert.match(frontend, /clearCheckoutRequestKey\(\)/);
 });
+
+test('cancellation and rejection restore stock in the database transaction', () => {
+  const stockMigration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261216_restore_shopping_stock_in_cancellation_trigger.sql'),
+    'utf8'
+  );
+  assert.match(stockMigration, /after update of status on public\.orders/i);
+  assert.match(stockMigration, /new\.status in \('cancelled', 'rejected'\)/i);
+  assert.match(stockMigration, /old\.status not in \('cancelled', 'rejected'\)/i);
+  assert.match(stockMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
+  assert.doesNotMatch(shopping, /restoreStock\(/);
+});
