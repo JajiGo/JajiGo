@@ -235,8 +235,11 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     if (b.status === 'on_the_way' && o.fulfilment !== 'delivery') throw fail(400, 'Pickup orders cannot go out for delivery');
     if (['rejected', 'cancelled'].includes(b.status) && !b.reason) throw fail(400, 'A reason is required');
     if (b.status === 'delivered' && b.code !== o.delivery_code) throw fail(400, 'Wrong delivery code. Ask the customer for the code in their app.');
-    const { error } = await db.from('orders').update({ status: b.status, cancel_reason: b.reason || null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('status', o.status);
+    const { data: updated, error } = await db.from('orders').update({ status: b.status, cancel_reason: b.reason || null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('status', o.status).select('id').maybeSingle();
     if (error) throw error;
+    // Another request may have changed the order after the read above. Only the
+    // request that actually changes the status may restore stock or notify.
+    if (!updated) throw fail(409, 'Order status changed. Refresh and try again.');
     if (['rejected', 'cancelled'].includes(b.status)) await restoreStock(o.id);
     await notify(o.customer_id, 'Order update', `Your order is now: ${b.status.replace(/_/g, ' ')}`, 'order');
     res.json({ ok: true });
