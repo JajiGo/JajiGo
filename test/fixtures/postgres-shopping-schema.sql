@@ -104,6 +104,7 @@ create table public.wallet_accounts (
   pending_kobo bigint not null default 0,
   available_kobo bigint not null default 0
 );
+create unique index wallet_customer_unique_idx on public.wallet_accounts(owner_id) where business_id is null;
 create table public.wallet_transactions (
   id uuid primary key default gen_random_uuid(),
   wallet_id uuid not null references public.wallet_accounts(id),
@@ -156,6 +157,32 @@ begin
   where owner_id = p_customer_id and business_id is null;
 end;
 $$;
+
+
+create or replace function public.apply_settlement(p_payment uuid)
+returns void language plpgsql as $fixture$
+declare v_order uuid;
+begin
+  select order_id into v_order from public.payment_records where id = p_payment;
+  update public.orders set payment_status = 'paid' where id = v_order;
+end;
+$fixture$;
+
+create or replace function public.settle_credit_order(p_order uuid, p_customer uuid)
+returns jsonb language plpgsql as $fixture$
+declare o public.orders; pid uuid;
+begin
+  select * into o from public.orders where id = p_order and customer_id = p_customer for update;
+  if not found or o.payment_status <> 'unpaid' or o.credit_applied_kobo <> o.total_kobo then
+    raise exception 'credit does not cover this order';
+  end if;
+  insert into public.payment_records(reference, marketplace, order_id, customer_id, amount_kobo, status, mode, channel, verified_at)
+  values ('CR-' || replace(o.id::text, '-', ''), 'shopping', o.id, p_customer, o.total_kobo, 'success', 'jajigo_collects', 'jajigo_credit', now())
+  returning id into pid;
+  perform public.apply_settlement(pid);
+  return jsonb_build_object('status','settled','order_id',o.id);
+end;
+$fixture$;
 
 create or replace function public.apply_morning_packaging()
 returns trigger language plpgsql as $$ begin return new; end $$;
