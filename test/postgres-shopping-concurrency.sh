@@ -70,8 +70,14 @@ end
 $assert_stock$;
 SQL
 
-# Keep the idempotency scenario isolated from whichever customer lost the stock race.
-psql -X -v ON_ERROR_STOP=1 -q -c "delete from shopping_cart_items where customer_id='10000000-0000-0000-0000-000000000101' and product_id='30000000-0000-0000-0000-000000000101';"
+# Reset this customer's cart so the idempotency scenario is independent
+# of which customer won the preceding last-unit race.
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+delete from shopping_cart_items
+where customer_id='10000000-0000-0000-0000-000000000101';
+insert into shopping_cart_items(customer_id,product_id,quantity)
+values ('10000000-0000-0000-0000-000000000101','30000000-0000-0000-0000-000000000102',1);
+SQL
 
 # Two simultaneous requests from one customer with the same key must replay one order.
 set +e
