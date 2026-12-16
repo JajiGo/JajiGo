@@ -82,3 +82,16 @@ test('idempotent checkout replay refreshes paid and wallet-credit state', () => 
   assert.match(payments, /if \(o\.payment_status === 'paid'\)/);
   assert.match(payments, /paid: true/);
 });
+
+test('paid-order cancellation rolls back if seller pending earnings cannot be reversed', () => {
+  const refundMigration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261216_guard_paid_order_refund_reversal.sql'),
+    'utf8'
+  );
+  assert.match(refundMigration, /create or replace function public\.orders_cancel_money/);
+  assert.match(refundMigration, /pending_kobo >= cr\.net_kobo/);
+  assert.match(refundMigration, /get diagnostics reversed = row_count/i);
+  assert.match(refundMigration, /if reversed <> 1 then[\s\S]*raise exception/i);
+  assert.ok(refundMigration.indexOf('raise exception') < refundMigration.indexOf('perform refund_to_wallet'));
+  assert.match(refundMigration, /REFUND_REVERSAL_FAILED/);
+});
