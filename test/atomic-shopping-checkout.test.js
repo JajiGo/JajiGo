@@ -79,8 +79,8 @@ test('idempotent checkout replay refreshes paid and wallet-credit state', () => 
   const payments = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
   assert.match(migration, /'payment_status', o\.payment_status/);
   assert.match(migration, /'credit_applied_kobo', o\.credit_applied_kobo/);
-  assert.match(payments, /if \(o\.payment_status === 'paid'\)/);
-  assert.match(payments, /paid: true/);
+  assert.match(payments, /apply_shopping_checkout_credit/);
+  assert.match(payments, /body\.credit = Array\.isArray\(data\)/);
 });
 
 test('paid-order cancellation rolls back if seller pending earnings cannot be reversed', () => {
@@ -94,4 +94,21 @@ test('paid-order cancellation rolls back if seller pending earnings cannot be re
   assert.match(refundMigration, /if reversed <> 1 then[\s\S]*raise exception/i);
   assert.ok(refundMigration.indexOf('raise exception') < refundMigration.indexOf('perform refund_to_wallet'));
   assert.match(refundMigration, /REFUND_REVERSAL_FAILED/);
+});
+
+test('wallet credit for all checkout orders is one atomic database transaction', () => {
+  const creditMigration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261216_atomic_shopping_checkout_credit.sql'),
+    'utf8'
+  );
+  const payments = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
+  const frontend = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(creditMigration, /create or replace function public\.apply_shopping_checkout_credit/);
+  assert.match(creditMigration, /order by o\.id[\s\S]*for update of o/i);
+  assert.match(creditMigration, /from public\.wallet_accounts[\s\S]*for update/i);
+  assert.match(creditMigration, /perform public\.settle_credit_order/);
+  assert.match(creditMigration, /grant execute[\s\S]*to service_role/i);
+  assert.match(payments, /db\.rpc\('apply_shopping_checkout_credit'/);
+  assert.doesNotMatch(payments, /for \(const o of body\.orders\)/);
+  assert.match(frontend, /credits\.every\(x=>x\.paid\)/);
 });
