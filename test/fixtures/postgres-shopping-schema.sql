@@ -170,9 +170,11 @@ $$;
 
 create or replace function public.apply_settlement(p_payment uuid)
 returns void language plpgsql as $fixture$
-declare v_order uuid;
+declare v_order uuid; v_total bigint;
 begin
   select order_id into v_order from public.payment_records where id = p_payment;
+  select total_kobo into v_total from public.orders where id = v_order;
+  if v_total = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   update public.orders set payment_status = 'paid' where id = v_order;
 end;
 $fixture$;
