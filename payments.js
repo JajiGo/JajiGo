@@ -100,15 +100,16 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     res.json = (body) => {
       (async () => {
         try {
-          if (body && Array.isArray(body.orders) && (await paymentMode()) === 'jajigo_collects') {
-            body.credit = [];
-            for (const o of body.orders) {
-              if (o.payment_status === 'paid') {
-                body.credit.push({ credit_kobo: Number(o.credit_applied_kobo || 0), cash_due_kobo: 0, paid: true });
-                continue;
-              }
-              try { body.credit.push(await applyCredit(o.id, req.user.id, true)); }
-              catch (e) { body.credit.push({ credit_kobo: Number(o.credit_applied_kobo || 0), cash_due_kobo: Number(o.total_kobo) - Number(o.credit_applied_kobo || 0), paid: false }); }
+          if (body && Array.isArray(body.orders) && body.orders.length && (await paymentMode()) === 'jajigo_collects') {
+            const { data, error } = await db.rpc('apply_shopping_checkout_credit', {
+              p_customer_id: req.user.id,
+              p_order_ids: body.orders.map((o) => o.id),
+            });
+            if (error) {
+              console.error('atomic checkout credit failed', error.message);
+              body.credit_error = 'Wallet credit was not applied. Your orders were created; open them to review payment.';
+            } else {
+              body.credit = Array.isArray(data) ? data : [];
             }
           }
         } catch (e) { console.error('apply credit failed', e.message); }
