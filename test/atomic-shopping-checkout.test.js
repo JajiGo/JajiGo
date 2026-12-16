@@ -66,3 +66,11 @@ test('checkout delivery codes use cryptographic randomness', () => {
   assert.match(migration, /gen_random_bytes\(4\)/);
   assert.doesNotMatch(migration, /floor\(random\(\) \* 900000\)/);
 });
+
+test('idempotent checkout replay refreshes paid and wallet-credit state', () => {
+  const payments = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
+  assert.match(migration, /'payment_status', o\.payment_status/);
+  assert.match(migration, /'credit_applied_kobo', o\.credit_applied_kobo/);
+  assert.match(payments, /if \(o\.payment_status === 'paid'\)/);
+  assert.match(payments, /paid: true/);
+});
