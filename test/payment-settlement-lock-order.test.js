@@ -24,6 +24,9 @@ test('payment settlement locks the order before the payment record', () => {
 });
 
 test('payment settlement preserves duplicate and invalid-order refund guards', () => {
+  assert.ok(migration.includes("pr.marketplace::text <> 'shopping'"));
+  assert.ok(migration.includes("pr.mode::text <> 'jajigo_collects'"));
+  assert.ok(migration.includes("b.marketplace::text = 'shopping'"));
   assert.ok(migration.includes("if pr.status in ('success', 'refunded')"));
   assert.ok(migration.includes("and status = 'success'"));
   assert.ok(migration.includes("id <> pr.id"));
