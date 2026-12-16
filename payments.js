@@ -103,8 +103,12 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           if (body && Array.isArray(body.orders) && (await paymentMode()) === 'jajigo_collects') {
             body.credit = [];
             for (const o of body.orders) {
+              if (o.payment_status === 'paid') {
+                body.credit.push({ credit_kobo: Number(o.credit_applied_kobo || 0), cash_due_kobo: 0, paid: true });
+                continue;
+              }
               try { body.credit.push(await applyCredit(o.id, req.user.id, true)); }
-              catch (e) { body.credit.push({ credit_kobo: 0, cash_due_kobo: o.total_kobo, paid: false }); }
+              catch (e) { body.credit.push({ credit_kobo: Number(o.credit_applied_kobo || 0), cash_due_kobo: Number(o.total_kobo) - Number(o.credit_applied_kobo || 0), paid: false }); }
             }
           }
         } catch (e) { console.error('apply credit failed', e.message); }
