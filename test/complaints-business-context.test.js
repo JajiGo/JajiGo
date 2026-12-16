@@ -155,3 +155,16 @@ test('complaint detail allows the exact selected business', async () => {
   assert.equal(res.body.complaint.id, 'c-service');
   assert.equal(res.body.role, 'business');
 });
+
+test('complaint messages cannot be posted from another selected business context', async () => {
+  const db = makeDb({ complaints: complaintDetailRows, businesses });
+  const route = harness(db).get('POST /api/complaints/:id/messages');
+  const req = request('shop-a', 'provider');
+  req.body = { body: 'Please investigate this case.' };
+  const res = response();
+
+  await route(req, res, () => {});
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.error, 'Complaint not found');
+});
