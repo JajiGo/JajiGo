@@ -48,8 +48,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/payments/initialize', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ order_id: z.string().uuid() }), req.body);
     if ((await paymentMode()) !== 'jajigo_collects') throw fail(400, 'This marketplace collects payment directly. Pay the shop on delivery.');
-    const { data: o } = await db.from('orders').select('id, status, payment_status, total_kobo, credit_applied_kobo').eq('id', b.order_id).eq('customer_id', req.user.id).maybeSingle();
+    const { data: o } = await db.from('orders').select('id, status, payment_status, total_kobo, credit_applied_kobo, businesses(marketplace)').eq('id', b.order_id).eq('customer_id', req.user.id).maybeSingle();
     if (!o) throw fail(404, 'Order not found');
+    if (!o.businesses || o.businesses.marketplace !== 'shopping') throw fail(400, 'Online JajiGo payments are only available for Shopping orders.');
     if (o.payment_status === 'paid') throw fail(400, 'This order is already paid');
     if (['cancelled', 'rejected', 'completed'].includes(o.status)) throw fail(400, 'This order can no longer be paid');
     const cash = o.total_kobo - (o.credit_applied_kobo || 0);   // wallet credit already covers the rest
