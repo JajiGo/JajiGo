@@ -1,0 +1,51 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261216_atomic_shopping_checkout.sql'), 'utf8');
+const shopping = fs.readFileSync(path.join(__dirname, '..', 'shopping.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+
+test('atomic checkout RPC performs all shop orders inside one database function', () => {
+  assert.match(migration, /create or replace function public\.create_shopping_checkout/);
+  assert.match(migration, /security definer[\s\S]*set search_path = public/i);
+  assert.match(migration, /for update of c, p/i);
+  assert.match(migration, /update public\.products[\s\S]*stock = stock - v_item\.quantity/i);
+  assert.match(migration, /insert into public\.orders/i);
+  assert.match(migration, /insert into public\.order_items/i);
+  assert.match(migration, /delete from public\.shopping_cart_items/i);
+});
+
+test('checkout is all-or-nothing and idempotent for a customer request key', () => {
+  assert.match(migration, /unique \(customer_id, request_key\)/i);
+  assert.match(migration, /on conflict \(customer_id, request_key\) do nothing/i);
+  assert.match(migration, /return v_response \|\| jsonb_build_object\('replayed', true\)/i);
+  assert.match(migration, /set response = v_response/i);
+  assert.match(migration, /CHECKOUT_STOCK/i);
+  assert.match(migration, /CHECKOUT_UNAVAILABLE/i);
+});
+
+test('checkout RPC is not directly executable by public or authenticated roles', () => {
+  assert.match(migration, /revoke all on function public\.create_shopping_checkout[\s\S]*from public, anon, authenticated/i);
+  assert.match(migration, /grant execute on function public\.create_shopping_checkout[\s\S]*to service_role/i);
+});
+
+test('HTTP checkout delegates order, stock and cart mutations to the RPC', () => {
+  const start = shopping.indexOf("app.post('/api/shopping/orders'");
+  const end = shopping.indexOf('// ---------- CUSTOMER ORDERS ----------', start);
+  assert.ok(start >= 0 && end > start);
+  const route = shopping.slice(start, end);
+  assert.match(route, /db\.rpc\('create_shopping_checkout'/);
+  assert.doesNotMatch(route, /from\('orders'\)\.insert/);
+  assert.doesNotMatch(route, /rpc\('adjust_stock'/);
+  assert.match(route, /p_request_key: requestKey/);
+});
+
+test('browser reuses checkout key after uncertain network result and clears it when cart changes', () => {
+  assert.match(frontend, /sessionStorage\.getItem\('jg_checkout_request_key'\)/);
+  assert.match(frontend, /checkout_key:key/);
+  assert.match(frontend, /clearCheckoutRequestKey\(\)/);
+});
