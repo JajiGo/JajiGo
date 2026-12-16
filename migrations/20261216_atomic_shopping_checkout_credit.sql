@@ -3,7 +3,8 @@
 -- multi-business checkout cannot debit one order and strand another mid-request.
 create or replace function public.apply_shopping_checkout_credit(
   p_customer_id uuid,
-  p_order_ids uuid[]
+  p_order_ids uuid[],
+  p_use boolean default true
 )
 returns jsonb
 language plpgsql
@@ -56,8 +57,8 @@ begin
     from public.orders o
     where o.id = any(p_order_ids)
       and o.customer_id = p_customer_id
-      and o.payment_status <> 'paid'
-      and (o.payment_status <> 'unpaid' or o.status in ('cancelled', 'rejected', 'completed'))
+      and ((o.payment_status = 'paid' and not p_use)
+        or (o.payment_status <> 'paid' and (o.payment_status <> 'unpaid' or o.status in ('cancelled', 'rejected', 'completed'))))
   ) then
     raise exception using message = 'CHECKOUT_CREDIT_INVALID: an order can no longer take wallet credit', errcode = 'P0001';
   end if;
@@ -92,7 +93,10 @@ begin
       raise exception using message = 'CHECKOUT_CREDIT_INVALID: existing order credit is inconsistent', errcode = 'P0001';
     end if;
 
-    v_desired := least(v_available + v_order.credit_applied_kobo, v_order.total_kobo);
+    v_desired := case when p_use
+      then least(v_available + v_order.credit_applied_kobo, v_order.total_kobo)
+      else 0
+    end;
     v_delta := v_desired - v_order.credit_applied_kobo;
 
     if v_delta > 0 then
@@ -137,7 +141,7 @@ begin
 end;
 $function$;
 
-revoke all on function public.apply_shopping_checkout_credit(uuid, uuid[])
+revoke all on function public.apply_shopping_checkout_credit(uuid, uuid[], boolean)
   from public, anon, authenticated;
-grant execute on function public.apply_shopping_checkout_credit(uuid, uuid[])
+grant execute on function public.apply_shopping_checkout_credit(uuid, uuid[], boolean)
   to service_role;
