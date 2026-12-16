@@ -14,6 +14,9 @@ alter table public.shopping_checkout_requests enable row level security;
 revoke all on public.shopping_checkout_requests from public, anon, authenticated;
 grant all on public.shopping_checkout_requests to service_role;
 
+create index if not exists shopping_checkout_requests_created_at_idx
+  on public.shopping_checkout_requests(created_at);
+
 create or replace function public.create_shopping_checkout(
   p_customer_id uuid,
   p_fulfilment text,
@@ -46,6 +49,9 @@ declare
   v_code_bytes bytea;
   v_delivery_code text;
 begin
+  -- Retain idempotency keys for 90 days without allowing the table to grow forever.
+  delete from public.shopping_checkout_requests where created_at < now() - interval '90 days';
+
   if p_customer_id is null then
     raise exception using message = 'CHECKOUT_INVALID: customer is required', errcode = 'P0001';
   end if;
