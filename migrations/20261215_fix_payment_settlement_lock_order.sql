@@ -57,7 +57,25 @@ begin
        select 1 from businesses b
        where b.id = o.business_id and b.marketplace::text = 'shopping'
      ) then
-    return jsonb_build_object('status', 'unsupported_payment_scope', 'order_id', pr.order_id);
+    -- The charge was initiated through JajiGo, but it cannot be applied to
+    -- this order. Return the funds to the customer's JajiGo Wallet atomically.
+    update payment_records
+    set status = 'refunded', verified_at = now(), channel = p_channel, raw_response = p_raw
+    where id = pr.id;
+
+    perform refund_to_wallet(
+      pr.customer_id, pr.amount_kobo, o.id, pr.id,
+      'unsupported_payment_scope',
+      'Payment could not be applied to this marketplace order'
+    );
+
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'payment_unsupported_scope_refunded', 'payment_records', pr.id::text,
+      jsonb_build_object('order_id', o.id, 'marketplace', pr.marketplace, 'mode', pr.mode)
+    );
+
+    return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', pr.order_id);
   end if;
 
   -- Repeated webhook / browser verification is harmless.
