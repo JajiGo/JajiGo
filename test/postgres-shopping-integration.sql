@@ -161,8 +161,6 @@ begin
 end $credit_rollback$;
 
 -- Paid cancellation must roll back when seller pending earnings cannot be reversed.
-insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
-values ('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002',0,0);
 insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
 values ('60000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','accepted','pickup',5000,5000,'paid');
 insert into order_items(order_id,product_id,name,unit_price_kobo,quantity)
