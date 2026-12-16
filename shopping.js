@@ -98,75 +98,58 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ ok: true });
   }));
 
-  // ---------- CHECKOUT (prices and stock are always recalculated on the server) ----------
+  // ---------- ATOMIC CHECKOUT (one transaction across every Shopping business) ----------
   app.post('/api/shopping/orders', requireAuth, wrap(async (req, res) => {
     const b = validate(z.object({
       fulfilment: z.enum(['delivery', 'pickup']),
       delivery_address: z.string().min(5).max(300).optional(),
       scheduled_for: z.string().datetime().optional(),
       visitor_key: z.string().uuid().optional(),
+      checkout_key: z.string().uuid().optional(),
     }), req.body);
     if (b.fulfilment === 'delivery' && !b.delivery_address) throw fail(400, 'Delivery address is required');
 
-    const { data: cart } = await db.from('shopping_cart_items')
-      .select('quantity, products(id, business_id, name, price_kobo, discount_percent, is_available, is_approved, is_morning_rush)').eq('customer_id', req.user.id);
-    if (!cart || !cart.length) throw fail(400, 'Your cart is empty');
-    const ids = await approvedShopIds();
-    const { data: setting } = await db.from('platform_settings').select('value').eq('key', 'base_delivery_fee_kobo').single();
-    const baseFee = Number(setting.value);
+    // The client should reuse this key when retrying the same checkout after a
+    // network timeout. A server-generated fallback preserves compatibility.
+    const requestKey = b.checkout_key || req.get('idempotency-key') || crypto.randomUUID();
+    if (!z.string().uuid().safeParse(requestKey).success) throw fail(400, 'Invalid checkout idempotency key');
 
-    const byShop = {};
-    for (const i of cart) {
-      const p = i.products;
-      if (!p.is_available || !p.is_approved || !ids.includes(p.business_id)) throw fail(400, `"${p.name}" is no longer available`);
-      (byShop[p.business_id] ||= []).push({ ...p, quantity: i.quantity });
+    const { data, error } = await db.rpc('create_shopping_checkout', {
+      p_customer_id: req.user.id,
+      p_fulfilment: b.fulfilment,
+      p_delivery_address: b.delivery_address || null,
+      p_scheduled_for: b.scheduled_for || null,
+      p_visitor_key: b.visitor_key || null,
+      p_request_key: requestKey,
+    });
+    if (error) {
+      const message = String(error.message || 'Checkout failed');
+      if (message.startsWith('CHECKOUT_EMPTY:') || message.startsWith('CHECKOUT_INVALID:') ||
+          message.startsWith('CHECKOUT_UNAVAILABLE:')) {
+        throw fail(400, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
+      }
+      if (message.startsWith('CHECKOUT_STOCK:') || message.startsWith('CHECKOUT_IN_PROGRESS:')) {
+        throw fail(409, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
+      }
+      throw error;
     }
+    if (!data || !Array.isArray(data.orders)) throw new Error('Checkout returned an invalid response');
 
-    const created = [];
-    for (const [shopId, items] of Object.entries(byShop)) {
-      const reserved = [];
-      try {
-        for (const it of items) { // reserve stock atomically
-          const { data: ok } = await db.rpc('adjust_stock', { p_id: it.id, delta: -it.quantity });
-          if (!ok) throw fail(400, `Not enough stock for "${it.name}"`);
-          reserved.push(it);
-        }
-        const subtotal = items.reduce((s, it) => s + finalPrice(it) * it.quantity, 0);
-        const deliveryFee = b.fulfilment === 'delivery' ? baseFee : 0;
-        const { data: order, error } = await db.from('orders').insert({
-          customer_id: req.user.id, business_id: shopId, fulfilment: b.fulfilment, delivery_address: b.delivery_address || null,
-          scheduled_for: b.scheduled_for || null, is_morning_rush: items.every((it) => it.is_morning_rush),
-          subtotal_kobo: subtotal, delivery_fee_kobo: deliveryFee, total_kobo: subtotal + deliveryFee,
-          delivery_code: String(crypto.randomInt(100000, 1000000)),
-        }).select('id, status, total_kobo, delivery_code, business_id').single();
-        if (error) throw error;
-        await db.from('order_items').insert(items.map((it) => ({ order_id: order.id, product_id: it.id, name: it.name, unit_price_kobo: finalPrice(it), quantity: it.quantity })));
-        if (b.visitor_key) {
-          for (const it of items.filter(x => Number(x.discount_percent || 0) > 0)) {
-            const { data: prior } = await db.from('promotion_events').select('id')
-              .eq('product_id', it.id).eq('visitor_key', b.visitor_key)
-              .in('event_type', ['click', 'add_to_cart'])
-              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
-              .limit(1);
-            if (prior && prior.length) {
-              const { error: eventError } = await db.from('promotion_events').insert({
-                business_id: shopId, product_id: it.id, visitor_key: b.visitor_key,
-                event_type: 'purchase', order_id: order.id
-              });
-              if (eventError && eventError.code !== '23505') throw eventError;
-            }
+    // Notifications are best-effort and deliberately outside the money/order
+    // transaction. A notification outage must not undo a successfully placed order.
+    if (!data.replayed) {
+      for (const order of data.orders) {
+        try {
+          const { data: shop } = await db.from('businesses').select('owner_id')
+            .eq('id', order.business_id).maybeSingle();
+          if (shop?.owner_id) {
+            await notify(shop.owner_id, 'New order',
+              `You have a new order of ₦${(Number(order.total_kobo) / 100).toLocaleString()}`, 'order');
           }
-        }
-        await db.from('shopping_cart_items').delete().eq('customer_id', req.user.id).in('product_id', items.map((it) => it.id));
-        const { data: shop } = await db.from('businesses').select('owner_id').eq('id', shopId).single();
-        await notify(shop.owner_id, 'New order', `You have a new order of ₦${(order.total_kobo / 100).toLocaleString()}`, 'order');
-        created.push(order);
-      } catch (e) {
-        for (const it of reserved) await db.rpc('adjust_stock', { p_id: it.id, delta: it.quantity }); // give stock back
-        throw e;
+        } catch (_) { /* notification retry can be handled separately */ }
       }
     }
-    res.status(201).json({ orders: created, message: 'Order placed. Payment comes in a later step.' });
+    res.status(201).json(data);
   }));
 
   // ---------- CUSTOMER ORDERS ----------
