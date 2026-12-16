@@ -64,7 +64,30 @@ begin
     raise exception using message = 'CHECKOUT_CREDIT_INVALID: an order can no longer take wallet credit', errcode = 'P0001';
   end if;
 
-  -- All order locks are acquired before the shared wallet lock.
+  -- Settlement and cancellation both lock seller wallets before customer wallets.
+  -- Pre-create and lock every affected seller wallet in business-ID order to keep
+  -- this checkout's lock order consistent with the refund trigger.
+  if p_use then
+    insert into public.wallet_accounts(owner_id, business_id)
+    select distinct b.owner_id, b.id
+    from public.businesses b
+    join public.orders o on o.business_id = b.id
+    where o.id = any(p_order_ids)
+    order by b.id
+    on conflict (owner_id, business_id) do nothing;
+
+    perform wa.id
+    from public.wallet_accounts wa
+    where wa.business_id in (
+      select distinct o.business_id
+      from public.orders o
+      where o.id = any(p_order_ids)
+    )
+    order by wa.business_id, wa.id
+    for update of wa;
+  end if;
+
+  -- All order and seller-wallet locks are acquired before the customer wallet lock.
   v_wallet_id := public.customer_wallet_id(p_customer_id);
   select available_kobo into v_available
   from public.wallet_accounts
