@@ -61,3 +61,8 @@ test('cancellation and rejection restore stock in the database transaction', () 
   assert.match(stockMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
   assert.doesNotMatch(shopping, /restoreStock\(/);
 });
+
+test('checkout delivery codes use cryptographic randomness', () => {
+  assert.match(migration, /gen_random_bytes\(4\)/);
+  assert.doesNotMatch(migration, /floor\(random\(\) \* 900000\)/);
+});
