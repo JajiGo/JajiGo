@@ -8,7 +8,7 @@ set search_path = public
 as $function$
 begin
   if new.status in ('cancelled', 'rejected')
-     and old.status not in ('cancelled', 'rejected') then
+     and old.status in ('pending', 'accepted', 'preparing') then
     update public.products p
     set stock = p.stock + x.quantity
     from (
