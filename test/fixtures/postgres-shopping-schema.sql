@@ -104,7 +104,7 @@ create table public.wallet_accounts (
   pending_kobo bigint not null default 0,
   available_kobo bigint not null default 0
 );
-create unique index wallet_customer_unique_idx on public.wallet_accounts(owner_id) where business_id is null;
+create unique index wallet_customer_unique_idx on public.wallet_accounts(owner_id) where business_id is null;\ncreate unique index wallet_business_unique_idx on public.wallet_accounts(owner_id, business_id);
 create table public.wallet_transactions (
   id uuid primary key default gen_random_uuid(),
   wallet_id uuid not null references public.wallet_accounts(id),
@@ -170,12 +170,33 @@ $$;
 
 create or replace function public.apply_settlement(p_payment uuid)
 returns void language plpgsql as $fixture$
-declare v_order uuid; v_total bigint;
+declare pr public.payment_records; o public.orders; b public.businesses;
+  rate numeric; comm bigint; net bigint; w uuid;
 begin
-  select order_id into v_order from public.payment_records where id = p_payment;
-  select total_kobo into v_total from public.orders where id = v_order;
-  if v_total = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
-  update public.orders set payment_status = 'paid' where id = v_order;
+  select * into pr from public.payment_records where id = p_payment;
+  select * into o from public.orders where id = pr.order_id;
+  select * into b from public.businesses where id = o.business_id;
+  if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
+  update public.orders set payment_status = 'paid', updated_at = now() where id = o.id;
+  select coalesce((value #>> '{}')::numeric, 10) into rate
+  from public.platform_settings where key = 'commission_percent_shopping';
+  rate := coalesce(rate, 10);
+  comm := round(o.subtotal_kobo * rate / 100);
+  net := o.total_kobo - comm;
+  if pr.mode = 'jajigo_collects' then
+    insert into public.wallet_accounts(owner_id, business_id)
+    values (b.owner_id, b.id)
+    on conflict (owner_id, business_id) do nothing;
+    select id into w from public.wallet_accounts where owner_id = b.owner_id and business_id = b.id;
+    update public.wallet_accounts set pending_kobo = pending_kobo + net where id = w;
+    insert into public.wallet_transactions(wallet_id, payment_id, kind, amount_kobo, note)
+    values (w, pr.id, 'earning_pending', net, 'Order total ' || o.total_kobo || ' less commission ' || comm);
+  end if;
+  insert into public.commission_records(payment_id, order_id, business_id, gross_kobo, rate_percent, commission_kobo, net_kobo, mode)
+  values (pr.id, o.id, b.id, o.total_kobo, rate, comm, net, pr.mode);
+  insert into public.financial_audit_log(action, entity, entity_id, details)
+  values ('payment_settled', 'payment_records', pr.id::text,
+    jsonb_build_object('order_id', o.id, 'total', o.total_kobo, 'cash', pr.amount_kobo, 'credit', o.credit_applied_kobo, 'commission', comm, 'net', net));
 end;
 $fixture$;
 
