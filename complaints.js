@@ -77,16 +77,32 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
   }));
 
   // who is looking at this complaint?
-  async function access(id, user) {
-    const { data: c } = await db.from('complaints').select('*, businesses(id, name, public_id, owner_id), profiles(full_name, public_id, phone)').eq('id', id).maybeSingle();
+  async function access(id, user, req) {
+    const { data: c, error } = await db.from('complaints').select('*, businesses(id, name, public_id, owner_id), profiles(full_name, public_id, phone)').eq('id', id).maybeSingle();
+    if (error) throw error;
     if (!c) throw fail(404, 'Complaint not found');
     const role = user.role === 'admin' ? 'admin' : c.customer_id === user.id ? 'customer' : c.businesses && c.businesses.owner_id === user.id ? 'business' : null;
     if (!role) throw fail(404, 'Complaint not found');
+
+    // Business owners must operate inside the exact selected business context.
+    // A shared owner account is not permission to cross-read another shop's cases.
+    if (role === 'business') {
+      const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+      if (requestedId) {
+        if (requestedId !== c.businesses.id) throw fail(404, 'Complaint not found');
+      } else {
+        const { data: owned, error: ownedError } = await db.from('businesses')
+          .select('id').eq('owner_id', user.id).order('created_at', { ascending: true }).limit(2);
+        if (ownedError) throw ownedError;
+        if ((owned || []).length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the business this complaint belongs to.');
+        if (!owned || owned.length !== 1 || owned[0].id !== c.businesses.id) throw fail(404, 'Complaint not found');
+      }
+    }
     return { c, role };
   }
 
   app.get('/api/complaints/:id', requireAuth, wrap(async (req, res) => {
-    const { c, role } = await access(uuid(req.params.id), req.user);
+    const { c, role } = await access(uuid(req.params.id), req.user, req);
     const [msgs, photos, evs] = await Promise.all([
       db.from('complaint_messages').select('id, sender_role, body, created_at').eq('complaint_id', c.id).order('created_at'),
       db.from('complaint_photos').select('id, storage_path, created_at').eq('complaint_id', c.id).order('created_at'),
@@ -106,7 +122,7 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
   // ---------- talk about it ----------
   app.post('/api/complaints/:id/messages', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ body: z.string().trim().min(1).max(2000) }), req.body);
-    const { c, role } = await access(uuid(req.params.id), req.user);
+    const { c, role } = await access(uuid(req.params.id), req.user, req);
     if (!OPEN.includes(c.status)) throw fail(400, 'This complaint is closed.');
     await db.from('complaint_messages').insert({ complaint_id: c.id, sender_id: req.user.id, sender_role: role, body: b.body });
     if (role === 'customer' && c.status === 'waiting_info') { await db.from('complaints').update({ status: 'under_review', updated_at: new Date().toISOString() }).eq('id', c.id); await event(c.id, req.user.id, 'under_review', 'Customer replied'); }
@@ -119,7 +135,7 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
 
   app.post('/api/complaints/:id/photos', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ path: z.string().max(200) }), req.body);
-    const { c, role } = await access(uuid(req.params.id), req.user);
+    const { c, role } = await access(uuid(req.params.id), req.user, req);
     if (role !== 'customer') throw fail(403, 'Only the customer can add evidence photos.');
     if (!OPEN.includes(c.status)) throw fail(400, 'This complaint is closed.');
     const { count } = await db.from('complaint_photos').select('id', { count: 'exact', head: true }).eq('complaint_id', c.id);
@@ -140,7 +156,7 @@ module.exports = function complaints({ app, db, requireAuth, requireRole, wrap, 
   app.patch('/api/admin/complaints/:id', ...admin, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ status: z.enum(['under_review', 'waiting_info', 'resolved', 'rejected']), note: z.string().trim().max(1000).optional() }), req.body);
     if (['waiting_info', 'resolved', 'rejected'].includes(b.status) && !b.note) throw fail(400, b.status === 'waiting_info' ? 'Write what you need from the customer.' : b.status === 'resolved' ? 'Write how it was resolved.' : 'Write the reason for rejecting.');
-    const { c } = await access(uuid(req.params.id), req.user);
+    const { c } = await access(uuid(req.params.id), req.user, req);
     if (['resolved', 'rejected'].includes(c.status)) throw fail(400, 'This complaint is already closed.');
     const patch = { status: b.status, updated_at: new Date().toISOString() };
     if (['resolved', 'rejected'].includes(b.status)) { patch.resolution = b.note; patch.resolved_at = new Date().toISOString(); }
