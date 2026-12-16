@@ -21,5 +21,5 @@ test('a losing concurrent status request cannot send a notification or perform s
   const guard = route.indexOf("if (!updated) throw fail(409");
   const notify = route.indexOf("await notify(o.customer_id");
   assert.ok(guard >= 0 && notify > guard);
-  assert.doesNotMatch(route, /restoreStock\\(/);
+  assert.doesNotMatch(route, /restoreStock\(/);
 });
