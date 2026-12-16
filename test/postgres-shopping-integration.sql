@@ -54,7 +54,7 @@ end $$;
 insert into shopping_cart_items(customer_id,product_id,quantity) values
  ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',1),
  ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002',99);
-do $
+do $rollback$
 begin
   begin
     perform public.create_shopping_checkout(
@@ -77,7 +77,7 @@ begin
   if exists(select 1 from shopping_checkout_requests where request_key='40000000-0000-0000-0000-000000000002') then
     raise exception 'failed checkout retained idempotency request';
   end if;
-end $;
+end $rollback$;
 delete from shopping_cart_items;
 
 -- Paid cancellation must roll back when seller pending earnings cannot be reversed.
