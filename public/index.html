@@ -490,7 +490,7 @@ admin:async()=>{const d=await api('/admin/businesses');return `<h2 class="sec" s
 const acts=o=>{const b=(s,t,c)=>`<button class="btn sm ${c||''}" data-a="st" data-id="${o.id}" data-s="${s}">${t}</button>`;
 return {pending:b('accepted','Accept')+b('rejected','Reject','warn'),accepted:b('preparing','Preparing'),preparing:b('ready','Ready'),ready:(o.fulfilment==='delivery'?b('on_the_way','On the way'):'')+b('delivered','Delivered'),on_the_way:b('delivered','Delivered')}[o.status]||''};
 
-const checkoutRequestKey=()=>{let k=sessionStorage.getItem('jg_checkout_request_key');if(!k){k=crypto.randomUUID();sessionStorage.setItem('jg_checkout_request_key',k)}return k};
+const checkoutRequestKey=()=>{let k=sessionStorage.getItem('jg_checkout_request_key');if(!k){if(crypto.randomUUID)k=crypto.randomUUID();else{const b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');k=h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}sessionStorage.setItem('jg_checkout_request_key',k)}return k};
 const clearCheckoutRequestKey=()=>sessionStorage.removeItem('jg_checkout_request_key');
 const A={
 search:()=>{S.q=val('q');if(location.hash.indexOf('#/explore')!==0)location.hash='#/explore';else route()},cat:(id)=>{S.cat=id;route()},tab:(id)=>{S.tab=id;route()},orderfilter:(id)=>{S.orderFilter=id;route()},mode:(id)=>{S.mode=id;route()},
