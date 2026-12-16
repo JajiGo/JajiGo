@@ -14,6 +14,7 @@ function makeDb(rows, calls = []) {
         eq(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         order() { return query; },
         limit(value) { max = value; return query; },
+        maybeSingle() { const data = (rows[table] || []).filter(row => filters.every(([key, value]) => row[key] === value)).slice(0, 1); return Promise.resolve({ data: data[0] || null, error: null }); },
         then(resolve, reject) {
           const data = (rows[table] || []).filter(row =>
             filters.every(([key, value]) => row[key] === value)
@@ -22,7 +23,8 @@ function makeDb(rows, calls = []) {
         }
       };
       return query;
-    }
+    },
+    storage: { from() { return { createSignedUrl: async () => ({ data: null, error: null }) }; } }
   };
 }
 
@@ -46,9 +48,9 @@ function harness(db) {
   return routes;
 }
 
-function request(businessId = '') {
+function request(businessId = '', role = 'customer') {
   return {
-    user: { id: 'owner-1', role: 'customer' },
+    user: { id: 'owner-1', role },
     query: { scope: 'business' },
     body: {},
     get(name) { return name === 'x-business-id' ? businessId : ''; }
@@ -106,4 +108,50 @@ test('business complaint list cannot expose another owner business', async () =>
   await route(request('other-shop'), res);
 
   assert.deepEqual(res.body.complaints, []);
+});
+
+const complaintDetailRows = [{
+  id: 'c-service',
+  business_id: 'service-a',
+  customer_id: 'customer-1',
+  category: 'poor_service',
+  description: 'The service was not completed.',
+  status: 'submitted',
+  created_at: '2026-01-02',
+  businesses: { id: 'service-a', name: 'Barber', public_id: 'JS000001', owner_id: 'owner-1' },
+  profiles: { full_name: 'Customer B', public_id: 'JC000001', phone: '08000000000' }
+}];
+
+test('complaint detail requires explicit business selection for multi-business owners', async () => {
+  const db = makeDb({ complaints: complaintDetailRows, businesses });
+  const route = harness(db).get('GET /api/complaints/:id');
+  const res = response();
+
+  await route(request('', 'provider'), res, () => {});
+
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /BUSINESS_SELECTION_REQUIRED/);
+});
+
+test('complaint detail rejects a different business selected by the same owner', async () => {
+  const db = makeDb({ complaints: complaintDetailRows, businesses });
+  const route = harness(db).get('GET /api/complaints/:id');
+  const res = response();
+
+  await route(request('shop-a', 'provider'), res, () => {});
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.error, 'Complaint not found');
+});
+
+test('complaint detail allows the exact selected business', async () => {
+  const db = makeDb({ complaints: complaintDetailRows, businesses });
+  const route = harness(db).get('GET /api/complaints/:id');
+  const res = response();
+
+  await route(request('service-a', 'provider'), res, () => {});
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.complaint.id, 'c-service');
+  assert.equal(res.body.role, 'business');
 });
