@@ -92,7 +92,7 @@ select public.apply_shopping_checkout_credit(
  '10000000-0000-0000-0000-000000000001',
  array['61000000-0000-0000-0000-000000000001'::uuid,'61000000-0000-0000-0000-000000000002'::uuid]
 );
-do $
+do $credit_check$
 begin
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 0 then
     raise exception 'wallet balance was not allocated correctly';
@@ -106,7 +106,22 @@ begin
   if (select payment_status from orders where id='61000000-0000-0000-0000-000000000002') <> 'unpaid' then
     raise exception 'partially credited order should remain unpaid for cash balance';
   end if;
-end $;
+end $credit_check$;
+
+-- Releasing a partial credit restores the balance atomically.
+select public.apply_shopping_checkout_credit(
+ '10000000-0000-0000-0000-000000000001',
+ array['61000000-0000-0000-0000-000000000002'::uuid], false
+);
+do $credit_release$
+begin
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 4000 then
+    raise exception 'released wallet credit was not restored';
+  end if;
+  if (select credit_applied_kobo from orders where id='61000000-0000-0000-0000-000000000002') <> 0 then
+    raise exception 'order credit was not released';
+  end if;
+end $credit_release$;
 
 -- If a later fully-credited order fails settlement, earlier wallet debits and settlements roll back.
 update wallet_accounts set available_kobo=15000 where id='50000000-0000-0000-0000-000000000002';
