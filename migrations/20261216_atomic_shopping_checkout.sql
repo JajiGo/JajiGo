@@ -43,6 +43,8 @@ declare
   v_orders jsonb := '[]'::jsonb;
   v_lines jsonb := '[]'::jsonb;
   v_product_id uuid;
+  v_code_bytes bytea;
+  v_delivery_code text;
 begin
   if p_customer_id is null then
     raise exception using message = 'CHECKOUT_INVALID: customer is required', errcode = 'P0001';
@@ -148,6 +150,12 @@ begin
 
     v_delivery_fee := case when p_fulfilment = 'delivery' then v_base_fee else 0 end;
 
+    v_code_bytes := gen_random_bytes(4);
+    v_delivery_code := (100000 + ((get_byte(v_code_bytes, 0)::bigint * 16777216) +
+      (get_byte(v_code_bytes, 1)::bigint * 65536) +
+      (get_byte(v_code_bytes, 2)::bigint * 256) +
+      get_byte(v_code_bytes, 3)::bigint) % 900000)::text;
+
     insert into public.orders(
       customer_id, business_id, fulfilment, delivery_address, scheduled_for,
       is_morning_rush, subtotal_kobo, delivery_fee_kobo, total_kobo, delivery_code
@@ -156,7 +164,7 @@ begin
       case when p_fulfilment = 'delivery' then p_delivery_address else null end,
       p_scheduled_for, v_is_morning, v_subtotal, v_delivery_fee,
       v_subtotal + v_delivery_fee,
-      lpad((floor(random() * 900000) + 100000)::integer::text, 6, '0')
+      v_delivery_code
     ) returning * into v_order;
 
     insert into public.order_items(order_id, product_id, name, unit_price_kobo, quantity)
