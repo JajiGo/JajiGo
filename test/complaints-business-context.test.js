@@ -51,7 +51,7 @@ function harness(db) {
 function request(businessId = '', role = 'customer') {
   return {
     user: { id: 'owner-1', role },
-    params: { id: 'c-service' },
+    params: { id: '00000000-0000-4000-8000-000000000001' },
     query: { scope: 'business' },
     body: {},
     get(name) { return name === 'x-business-id' ? businessId : ''; }
@@ -74,7 +74,7 @@ const businesses = [
 
 const complaintRows = [
   { id: 'c-shop', business_id: 'shop-a', ref: 'JG001', category: 'wrong_product', status: 'submitted', created_at: '2026-01-01', profiles: { full_name: 'Customer A' } },
-  { id: 'c-service', business_id: 'service-a', ref: 'JG002', category: 'poor_service', status: 'submitted', created_at: '2026-01-02', profiles: { full_name: 'Customer B' } }
+  { id: '00000000-0000-4000-8000-000000000001', business_id: 'service-a', ref: 'JG002', category: 'poor_service', status: 'submitted', created_at: '2026-01-02', profiles: { full_name: 'Customer B' } }
 ];
 
 test('business complaint list is scoped to the selected business, independent of profile role', async () => {
@@ -85,7 +85,7 @@ test('business complaint list is scoped to the selected business, independent of
 
   await route(request('service-a'), res);
 
-  assert.deepEqual(res.body.complaints.map(x => x.id), ['c-service']);
+  assert.deepEqual(res.body.complaints.map(x => x.id), ['00000000-0000-4000-8000-000000000001']);
   assert.ok(calls.some(([table, column, value]) => table === 'businesses' && column === 'owner_id' && value === 'owner-1'));
   assert.ok(calls.some(([table, column, value]) => table === 'complaints' && column === 'business_id' && value === 'service-a'));
 });
@@ -112,7 +112,7 @@ test('business complaint list cannot expose another owner business', async () =>
 });
 
 const complaintDetailRows = [{
-  id: 'c-service',
+  id: '00000000-0000-4000-8000-000000000001',
   business_id: 'service-a',
   customer_id: 'customer-1',
   category: 'poor_service',
@@ -153,7 +153,7 @@ test('complaint detail allows the exact selected business', async () => {
   await route(request('service-a', 'provider'), res, () => {});
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.complaint.id, 'c-service');
+  assert.equal(res.body.complaint.id, '00000000-0000-4000-8000-000000000001');
   assert.equal(res.body.role, 'business');
 });
 
