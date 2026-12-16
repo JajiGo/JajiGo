@@ -106,6 +106,12 @@ begin
   if (select payment_status from orders where id='61000000-0000-0000-0000-000000000002') <> 'unpaid' then
     raise exception 'partially credited order should remain unpaid for cash balance';
   end if;
+  if (select pending_kobo from wallet_accounts where business_id='20000000-0000-0000-0000-000000000001') <> 4500 then
+    raise exception 'fully wallet-paid order did not create seller pending earnings';
+  end if;
+  if (select count(*) from commission_records where order_id='61000000-0000-0000-0000-000000000001') <> 1 then
+    raise exception 'fully wallet-paid order did not create commission record';
+  end if;
 end $credit_check$;
 
 -- Releasing a partial credit restores the balance atomically.
@@ -145,6 +151,12 @@ begin
   end if;
   if exists(select 1 from orders where id in ('62000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000002') and (credit_applied_kobo <> 0 or payment_status <> 'unpaid')) then
     raise exception 'failed multi-order credit left partial order settlement';
+  end if;
+  if (select pending_kobo from wallet_accounts where business_id='20000000-0000-0000-0000-000000000001') <> 4500 then
+    raise exception 'failed multi-order credit changed seller pending earnings';
+  end if;
+  if exists(select 1 from payment_records where order_id in ('62000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000002')) then
+    raise exception 'failed multi-order credit left payment records behind';
   end if;
 end $credit_rollback$;
 
