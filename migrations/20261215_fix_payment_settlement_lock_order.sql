@@ -49,6 +49,17 @@ begin
     raise exception 'payment reference changed';
   end if;
 
+  -- This endpoint is only for JajiGo-collected Shopping payments. Service
+  -- payments are provider-collected and must never enter Shopping settlement.
+  if pr.marketplace::text <> 'shopping'
+     or pr.mode::text <> 'jajigo_collects'
+     or not exists (
+       select 1 from businesses b
+       where b.id = o.business_id and b.marketplace::text = 'shopping'
+     ) then
+    return jsonb_build_object('status', 'unsupported_payment_scope', 'order_id', pr.order_id);
+  end if;
+
   -- Repeated webhook / browser verification is harmless.
   if pr.status in ('success', 'refunded') then
     return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
