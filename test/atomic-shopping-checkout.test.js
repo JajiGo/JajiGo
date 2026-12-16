@@ -57,7 +57,7 @@ test('cancellation and rejection restore stock in the database transaction', () 
   );
   assert.match(stockMigration, /after update of status on public\.orders/i);
   assert.match(stockMigration, /new\.status in \('cancelled', 'rejected'\)/i);
-  assert.match(stockMigration, /old\.status not in \('cancelled', 'rejected'\)/i);
+  assert.match(stockMigration, /old\.status in \('pending', 'accepted', 'preparing'\)/i);
   assert.match(stockMigration, /update public\.products[\s\S]*set stock = p\.stock \+ x\.quantity/i);
   assert.doesNotMatch(shopping, /restoreStock\(/);
 });
