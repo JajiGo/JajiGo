@@ -25,6 +25,8 @@ test('checkout is all-or-nothing and idempotent for a customer request key', () 
   assert.match(migration, /'replayed', true/i);
   assert.match(migration, /jsonb_array_elements/);
   assert.match(migration, /set response = v_response/i);
+  assert.match(migration, /created_at_idx/);
+  assert.match(migration, /interval '90 days'/);
   assert.match(migration, /CHECKOUT_STOCK/i);
   assert.match(migration, /CHECKOUT_UNAVAILABLE/i);
 });
