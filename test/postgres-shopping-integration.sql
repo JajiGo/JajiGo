@@ -50,6 +50,36 @@ begin
   if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 10 then raise exception 'cancel did not restore stock'; end if;
 end $$;
 
+-- A late invalid line must roll back earlier stock deductions and preserve the cart.
+insert into shopping_cart_items(customer_id,product_id,quantity) values
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',1),
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002',99);
+do $
+begin
+  begin
+    perform public.create_shopping_checkout(
+      '10000000-0000-0000-0000-000000000001','pickup',null,
+      null,null,'40000000-0000-0000-0000-000000000002'
+    );
+    raise exception 'expected invalid quantity failure';
+  exception when others then
+    if sqlerrm not like 'CHECKOUT_INVALID:%' then raise; end if;
+  end;
+  if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 10 then
+    raise exception 'failed checkout did not roll back earlier stock deduction';
+  end if;
+  if (select count(*) from shopping_cart_items) <> 2 then
+    raise exception 'failed checkout removed cart lines';
+  end if;
+  if (select count(*) from orders) <> 2 then
+    raise exception 'failed checkout left partial orders';
+  end if;
+  if exists(select 1 from shopping_checkout_requests where request_key='40000000-0000-0000-0000-000000000002') then
+    raise exception 'failed checkout retained idempotency request';
+  end if;
+end $;
+delete from shopping_cart_items;
+
 -- Paid cancellation must roll back when seller pending earnings cannot be reversed.
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002',0,0);
