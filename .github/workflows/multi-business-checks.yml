@@ -11,11 +11,34 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: jajigo
+          POSTGRES_PASSWORD: jajigo_test_only
+          POSTGRES_DB: jajigo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jajigo -d jajigo_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - run: npm install
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: npm run check:syntax
       - run: npm test
+      - name: Execute PostgreSQL 17 migration integration tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: psql -v ON_ERROR_STOP=1 -f test/postgres-shopping-integration.sql
