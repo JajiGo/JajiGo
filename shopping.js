@@ -166,16 +166,10 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ order: data }); // includes delivery_code so ONLY the customer sees it
   }));
 
-  async function restoreStock(orderId) {
-    const { data: items } = await db.from('order_items').select('product_id, quantity').eq('order_id', orderId);
-    for (const it of items || []) if (it.product_id) await db.rpc('adjust_stock', { p_id: it.product_id, delta: it.quantity });
-  }
-
   app.post('/api/shopping/orders/:id/cancel', requireAuth, wrap(async (req, res) => {
     const { data } = await db.from('orders').update({ status: 'cancelled', cancel_reason: 'Cancelled by customer', updated_at: new Date().toISOString() })
       .eq('id', req.params.id).eq('customer_id', req.user.id).eq('status', 'pending').select('id, business_id').maybeSingle();
     if (!data) throw fail(400, 'Only pending orders can be cancelled');
-    await restoreStock(data.id);
     res.json({ ok: true });
   }));
 
@@ -223,7 +217,6 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     // Another request may have changed the order after the read above. Only the
     // request that actually changes the status may restore stock or notify.
     if (!updated) throw fail(409, 'Order status changed. Refresh and try again.');
-    if (['rejected', 'cancelled'].includes(b.status)) await restoreStock(o.id);
     await notify(o.customer_id, 'Order update', `Your order is now: ${b.status.replace(/_/g, ' ')}`, 'order');
     res.json({ ok: true });
   }));
