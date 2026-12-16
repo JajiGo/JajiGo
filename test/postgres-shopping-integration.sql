@@ -3,6 +3,7 @@
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
+\i migrations/20261216_atomic_shopping_checkout_credit.sql
 
 -- Seed one customer and two approved Shopping businesses.
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000001');
@@ -79,6 +80,58 @@ begin
   end if;
 end $rollback$;
 delete from shopping_cart_items;
+
+-- Wallet credit allocation across multiple shop orders is one atomic transaction.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001',null,0,9000);
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values
+ ('61000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pending','pickup',5000,5000,'unpaid'),
+ ('61000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pending','pickup',7000,7000,'unpaid');
+select public.apply_shopping_checkout_credit(
+ '10000000-0000-0000-0000-000000000001',
+ array['61000000-0000-0000-0000-000000000001'::uuid,'61000000-0000-0000-0000-000000000002'::uuid]
+);
+do $
+begin
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 0 then
+    raise exception 'wallet balance was not allocated correctly';
+  end if;
+  if (select payment_status from orders where id='61000000-0000-0000-0000-000000000001') <> 'paid' then
+    raise exception 'fully credited order was not settled';
+  end if;
+  if (select credit_applied_kobo from orders where id='61000000-0000-0000-0000-000000000002') <> 4000 then
+    raise exception 'partial wallet credit was not allocated to second order';
+  end if;
+  if (select payment_status from orders where id='61000000-0000-0000-0000-000000000002') <> 'unpaid' then
+    raise exception 'partially credited order should remain unpaid for cash balance';
+  end if;
+end $;
+
+-- If a later fully-credited order fails settlement, earlier wallet debits and settlements roll back.
+update wallet_accounts set available_kobo=15000 where id='50000000-0000-0000-0000-000000000002';
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values
+ ('62000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pending','pickup',5000,5000,'unpaid'),
+ ('62000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pending','pickup',7777,7777,'unpaid');
+do $credit_rollback$
+begin
+  begin
+    perform public.apply_shopping_checkout_credit(
+      '10000000-0000-0000-0000-000000000001',
+      array['62000000-0000-0000-0000-000000000001'::uuid,'62000000-0000-0000-0000-000000000002'::uuid]
+    );
+    raise exception 'expected settlement failure';
+  exception when others then
+    if sqlerrm <> 'TEST_SETTLEMENT_FAILURE' then raise; end if;
+  end;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 15000 then
+    raise exception 'failed multi-order credit changed wallet balance';
+  end if;
+  if exists(select 1 from orders where id in ('62000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000002') and (credit_applied_kobo <> 0 or payment_status <> 'unpaid')) then
+    raise exception 'failed multi-order credit left partial order settlement';
+  end if;
+end $credit_rollback$;
 
 -- Paid cancellation must roll back when seller pending earnings cannot be reversed.
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
