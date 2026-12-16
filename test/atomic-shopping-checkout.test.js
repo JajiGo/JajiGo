@@ -12,7 +12,7 @@ const frontend = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.htm
 test('atomic checkout RPC performs all shop orders inside one database function', () => {
   assert.match(migration, /create or replace function public\.create_shopping_checkout/);
   assert.match(migration, /security definer[\s\S]*set search_path = public/i);
-  assert.match(migration, /for update of c, p/i);
+  assert.match(migration, /for update of c, p, b/i);
   assert.match(migration, /update public\.products[\s\S]*stock = stock - v_item\.quantity/i);
   assert.match(migration, /insert into public\.orders/i);
   assert.match(migration, /insert into public\.order_items/i);
