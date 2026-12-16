@@ -104,7 +104,8 @@ create table public.wallet_accounts (
   pending_kobo bigint not null default 0,
   available_kobo bigint not null default 0
 );
-create unique index wallet_customer_unique_idx on public.wallet_accounts(owner_id) where business_id is null;\ncreate unique index wallet_business_unique_idx on public.wallet_accounts(owner_id, business_id);
+create unique index wallet_customer_unique_idx on public.wallet_accounts(owner_id) where business_id is null;
+create unique index wallet_business_unique_idx on public.wallet_accounts(owner_id, business_id);
 create table public.wallet_transactions (
   id uuid primary key default gen_random_uuid(),
   wallet_id uuid not null references public.wallet_accounts(id),
