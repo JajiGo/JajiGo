@@ -11,6 +11,7 @@ test('public browser application inline JavaScript parses successfully', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, 'expected at least one inline application script');
   for (const script of scripts) {
-    assert.doesNotThrow(() => new vm.Script(script[1]), 'inline JavaScript must be syntactically valid');
+    try { new vm.Script(script[1], { filename: 'public/index.html inline script' }); }
+    catch (error) { assert.fail(`inline JavaScript syntax error: ${error.stack}`); }
   }
 });
