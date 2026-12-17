@@ -371,6 +371,10 @@ begin
 end
 $withdrawal_reject_retry$;
 
+-- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
+\i migrations/20261217_paystack_withdrawal_state_machine.sql
+\i migrations/20261217_verified_withdrawal_bank_details.sql
+
 -- Seller withdrawal requests must persist the verified bank code.
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000005',
@@ -408,9 +412,6 @@ begin
 end
 $seller_bank_details$;
 
--- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
-\i migrations/20261217_paystack_withdrawal_state_machine.sql
-\i migrations/20261217_verified_withdrawal_bank_details.sql
 
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000004',
