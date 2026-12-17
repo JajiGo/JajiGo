@@ -397,6 +397,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         return res.json({ ok: true, reference, ...result });
       } catch (error) {
         if (!isTransferNotFound(error)) throw error;
+        if (withdrawal.transfer_code) {
+          throw fail(409, 'A transfer code exists but Paystack verification returned not found. Do not retry; reconcile manually.');
+        }
       }
     }
 
@@ -414,8 +417,33 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         })
       });
     } catch (error) {
-      // A timeout or duplicate-reference response is ambiguous. Keep funds reserved
-      // and require reconciliation; the next attempt will verify this same reference.
+      const duplicateReference = /reference already exists|unique reference|already used/i.test(String(error.message || ''));
+      if (Number(error.providerStatus) >= 400 && Number(error.providerStatus) < 500) {
+        try {
+          const existing = await verifyTransfer(reference);
+          const result = await recordVerifiedTransfer(existing, withdrawal, req.user.id, 'admin.transfer.reconcile');
+          return res.json({ ok: true, reference, ...result });
+        } catch (verifyError) {
+          if (!isTransferNotFound(verifyError)) throw verifyError;
+          if (duplicateReference || withdrawal.transfer_code) {
+            throw fail(409, 'Paystack reported an existing transfer reference but verification found no transfer. Funds remain reserved for manual reconciliation.');
+          }
+          const { data: released, error: releaseError } = await db.rpc('release_uncreated_withdrawal_transfer', {
+            p_id: id,
+            p_admin: req.user.id,
+            p_reference: reference,
+            p_reason: String(error.message || 'Paystack rejected transfer initiation')
+          });
+          if (releaseError) throw releaseError;
+          return res.status(409).json({
+            ok: false,
+            status: released && released.status || 'funds_released',
+            message: 'Paystack rejected the transfer before creating it. The reserved amount has been returned to the wallet.'
+          });
+        }
+      }
+      // Network errors and provider 5xx responses are ambiguous. Keep funds reserved;
+      // a retry must verify or reuse this exact reference, never mint a new one.
       throw error;
     }
 
