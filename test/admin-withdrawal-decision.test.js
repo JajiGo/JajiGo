@@ -68,13 +68,13 @@ test('admin decision delegates the exact withdrawal ID and action to the atomic 
   assert.deepEqual(res.body, { ok: true });
 });
 
-test('manual paid decision is blocked until a verified provider transfer exists', async () => {
-  const h = harness({ error: { message: 'payout_transfer_required' } });
+test('manual paid decision is blocked in the API before reaching an un-migrated database', async () => {
+  const h = harness();
   const route = h.routes.get('PATCH /api/admin/withdrawals/:id').at(-1);
   await assert.rejects(route(request('paid'), response()), error =>
-    error.status === 409 && /verified Paystack transfer/.test(error.message)
+    error.status === 409 && /verified Paystack transfer flow/.test(error.message)
   );
-  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.rpcCalls.length, 0);
 });
 
 test('already-decided withdrawals are not treated as a second successful decision', async () => {
