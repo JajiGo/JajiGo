@@ -43,6 +43,8 @@ create table if not exists public.paystack_withdrawal_events (
 create index if not exists paystack_withdrawal_events_reference_idx
   on public.paystack_withdrawal_events(transfer_reference, created_at desc);
 
+revoke all on table public.paystack_withdrawal_events from public,anon,authenticated;
+
 -- A reference and recipient are persisted BEFORE calling Paystack. Retrying
 -- the same preparation is safe; changing either value after preparation is not.
 create or replace function public.prepare_withdrawal_transfer(
@@ -167,7 +169,7 @@ begin
     return jsonb_build_object('status','orphan_event');
   end if;
 
-  if wr.amount_kobo <> p_amount_kobo
+  if p_amount_kobo is null or p_amount_kobo <= 0 or wr.amount_kobo <> p_amount_kobo
      or upper(coalesce(p_currency,'')) <> 'NGN'
      or wr.transfer_recipient_code is distinct from p_recipient_code
      or wr.account_number is distinct from p_account_number
