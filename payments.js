@@ -139,8 +139,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     }
     return data;
   }
-  // Keep new withdrawal requests closed until recipient creation, OTP finalization,
-  // reconciliation, and verified transfer initiation are all implemented.
+  // Keep payouts disabled by default. Only an explicit server-side injection may
+  // enable the routes after test-mode validation, business eligibility, and reconciliation review.
   const PAYOUTS_ENABLED = payoutsEnabled === true;
 
   async function paymentMode() {
