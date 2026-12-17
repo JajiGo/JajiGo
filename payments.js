@@ -89,6 +89,18 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   function isTransferNotFound(error) {
     return /transfer.*not found|not found.*transfer/i.test(String(error && error.message || ''));
   }
+  function assertTransferRecipient(recipient, expectedCode, withdrawal, bank, resolvedName) {
+    const details = recipient && recipient.details || {};
+    if (!recipient || recipient.recipient_code !== expectedCode ||
+        recipient.type !== 'nuban' || String(recipient.currency || '').toUpperCase() !== 'NGN' ||
+        recipient.active === false || recipient.is_deleted === true ||
+        String(details.account_number || '').replace(/\D/g, '') !== String(withdrawal.account_number) ||
+        String(details.bank_code || '') !== String(bank.code) ||
+        normalizeAccountName(recipient.name) !== normalizeAccountName(resolvedName)) {
+      throw fail(409, 'Saved Paystack recipient does not match the verified withdrawal bank account.');
+    }
+    return recipient;
+  }
   function assertPayableWithdrawal(withdrawal) {
     if (!['pending','approved'].includes(withdrawal.status) || withdrawal.funds_released_at) {
       throw fail(409, 'This withdrawal is no longer payable.');
@@ -356,13 +368,11 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           currency: 'NGN'
         })
       });
-      const details = recipient.details || {};
-      if (!recipient.recipient_code ||
-          String(details.account_number || '').replace(/\D/g, '') !== withdrawal.account_number ||
-          String(details.bank_code || '') !== bank.code) {
-        throw fail(409, 'Paystack recipient details did not match the verified bank account.');
-      }
       recipientCode = recipient.recipient_code;
+      assertTransferRecipient(recipient, recipientCode, withdrawal, bank, resolvedName);
+    } else {
+      const recipient = await paystack('/transferrecipient/' + encodeURIComponent(recipientCode));
+      assertTransferRecipient(recipient, recipientCode, withdrawal, bank, resolvedName);
     }
 
     if (!reference) reference = 'jajigo_wd_' + crypto.randomBytes(12).toString('hex');
