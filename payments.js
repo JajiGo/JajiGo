@@ -50,6 +50,51 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     return accountName;
   }
   const normalizeAccountName = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-NG');
+  async function verifyTransfer(reference) {
+    return paystack('/transfer/verify/' + encodeURIComponent(reference));
+  }
+  async function saveNonFinalTransferState(withdrawal, adminId, status, transferCode) {
+    const { data, error } = await db.rpc('set_withdrawal_transfer_state', {
+      p_id: withdrawal.id,
+      p_admin: adminId,
+      p_reference: withdrawal.transfer_reference,
+      p_status: status,
+      p_transfer_code: transferCode || null
+    });
+    if (error) throw error;
+    return data;
+  }
+  async function recordVerifiedTransfer(transfer, adminId, eventType = 'admin.transfer.verify') {
+    if (!transfer || !transfer.reference) throw fail(502, 'Paystack returned no transfer reference');
+    const status = normalizeTransferStatus(transfer.status);
+    if (['pending','otp','received','unknown'].includes(status)) {
+      return { ...(await saveNonFinalTransferState(
+        { id: transfer.withdrawal_id, transfer_reference: transfer.reference },
+        adminId, status, transfer.transfer_code
+      )), reference: transfer.reference, transfer_code: transfer.transfer_code || null };
+    }
+    const recipient = transfer.recipient || {};
+    const details = recipient.details || {};
+    const eventKey = crypto.createHash('sha256').update(JSON.stringify(transfer)).digest('hex');
+    const { data, error } = await db.rpc('record_paystack_withdrawal_event', {
+      p_event_key: eventKey,
+      p_event_type: eventType,
+      p_transfer_reference: transfer.reference,
+      p_transfer_status: status,
+      p_amount_kobo: Number(transfer.amount),
+      p_currency: transfer.currency || null,
+      p_recipient_code: recipient.recipient_code || null,
+      p_account_number: details.account_number || null,
+      p_bank_code: details.bank_code || null,
+      p_transfer_code: transfer.transfer_code || null,
+      p_failure_reason: transfer.reason || transfer.message || (Array.isArray(transfer.failures) ? transfer.failures.join('; ') : null)
+    });
+    if (error) throw error;
+    if (data && ['verification_mismatch','orphan_event','conflict_funds_already_released'].includes(data.status)) {
+      throw fail(409, 'Paystack transfer verification did not match this withdrawal. Funds remain reserved for reconciliation.');
+    }
+    return data;
+  }
   // Keep new withdrawal requests closed until recipient creation, OTP finalization,
   // reconciliation, and verified transfer initiation are all implemented.
   const PAYOUTS_ENABLED = payoutsEnabled === true;
