@@ -168,6 +168,7 @@ create table public.withdrawal_requests (
   wallet_id uuid not null references public.wallet_accounts(id),
   amount_kobo bigint not null,
   bank_name text not null default 'Test Bank',
+  bank_code text,
   account_number text not null default '0000000000',
   account_name text not null default 'Test Account',
   status text not null default 'pending',
