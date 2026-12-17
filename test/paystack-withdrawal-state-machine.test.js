@@ -43,6 +43,8 @@ test('webhook events are idempotent and unknown/non-final statuses do not releas
 });
 
 test('verified failures and reversals release reserved funds once', () => {
+  assert.ok(migration.includes("if wr.transfer_status <> 'pending' or wr.transfer_code is not null"));
+  assert.ok(migration.includes('transfer_not_proven_uncreated'));
   assert.match(migration, /funds_released_at is null/);
   assert.match(migration, /set available_kobo=available_kobo\+wr\.amount_kobo/);
   assert.match(migration, /insert into public\.wallet_transactions/);
@@ -61,6 +63,7 @@ test('all payout state-changing RPCs are service-role only', () => {
   for (const fn of [
     'prepare_withdrawal_transfer(uuid,uuid,text,text,text)',
     'set_withdrawal_transfer_state(uuid,uuid,text,text,text)',
+    'release_uncreated_withdrawal_transfer(uuid,uuid,text,text)',
     'record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)',
     'decide_withdrawal(uuid,uuid,text,text)'
   ]) {
