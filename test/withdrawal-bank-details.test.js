@@ -90,51 +90,22 @@ test('account resolution returns Paystack-confirmed account name and bank code',
   }
 });
 
-test('customer withdrawal stores Paystack bank code and server-resolved account name', async () => {
-  process.env.PAYSTACK_SECRET_KEY = 'sk_test_bank_unit_test';
-  const restore = installPaystackMock('Aisha Bello');
-  try {
-    const { routes, rpcCalls } = makeHarness();
-    const res = response();
-    await routes.get('POST /api/wallet/withdraw')({
-      user: { id: 'customer-1' },
-      body: {
-        amount_kobo: 75000, bank_code: '044',
-        account_number: '0123456789', account_name: 'aisha bello'
-      }
-    }, res);
-    assert.equal(res.statusCode, 201);
-    assert.deepEqual(rpcCalls, [{
-      name: 'request_withdrawal',
-      args: {
-        p_user: 'customer-1', p_amount: 75000,
-        p_bank_name: 'Test Bank', p_bank_code: '044',
-        p_acct: '0123456789', p_acct_name: 'Aisha Bello'
-      }
-    }]);
-  } finally {
-    restore();
-    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
-    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
-  }
-});
-
-test('customer withdrawal refuses an account name that does not match Paystack', async () => {
-  process.env.PAYSTACK_SECRET_KEY = 'sk_test_bank_unit_test';
-  const restore = installPaystackMock('Aisha Bello');
+test('customer withdrawal requests fail closed while the full payout lifecycle is disabled', async () => {
+  const previousFetch = global.fetch;
+  let providerCalls = 0;
+  global.fetch = async () => { providerCalls += 1; throw new Error('Paystack must not be called'); };
   try {
     const { routes, rpcCalls } = makeHarness();
     await assert.rejects(routes.get('POST /api/wallet/withdraw')({
       user: { id: 'customer-1' },
       body: {
         amount_kobo: 75000, bank_code: '044',
-        account_number: '0123456789', account_name: 'Someone Else'
+        account_number: '0123456789', account_name: 'Aisha Bello'
       }
-    }, response()), error => error.status === 409);
+    }, response()), error => error.status === 503);
+    assert.equal(providerCalls, 0);
     assert.equal(rpcCalls.length, 0);
   } finally {
-    restore();
-    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
-    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
   }
 });
