@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
-const { verifyPaystackWebhookSignature } = require('./payout-transfers');
+const { verifyPaystackWebhookSignature, normalizeTransferStatus } = require('./payout-transfers');
 
 module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate }) {
   const KEY = process.env.PAYSTACK_SECRET_KEY;                    // secret: only ever on the server
@@ -223,6 +223,35 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const ev = req.body || {};
     if (ev.event === 'charge.success' && ev.data && ev.data.reference) {
       try { await confirmAndSettle(String(ev.data.reference)); } catch (e) { console.error('webhook settle failed', e.message); return res.sendStatus(500); } // Paystack will retry
+    }
+    if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(ev.event) && ev.data && ev.data.reference) {
+      try {
+        const reference = String(ev.data.reference);
+        // Webhook payloads are hints only. Verify the transfer directly with Paystack
+        // before asking the database to change any withdrawal or wallet balance.
+        const transfer = await paystack('/transfer/verify/' + encodeURIComponent(reference));
+        if (transfer.reference !== reference) throw fail(502, 'Paystack transfer reference mismatch');
+        const recipient = transfer.recipient || {};
+        const details = recipient.details || {};
+        const eventKey = crypto.createHash('sha256').update(req.rawBody).digest('hex');
+        const { error } = await db.rpc('record_paystack_withdrawal_event', {
+          p_event_key: eventKey,
+          p_event_type: ev.event,
+          p_transfer_reference: reference,
+          p_transfer_status: normalizeTransferStatus(transfer.status),
+          p_amount_kobo: Number(transfer.amount),
+          p_currency: transfer.currency || null,
+          p_recipient_code: recipient.recipient_code || null,
+          p_account_number: details.account_number || null,
+          p_bank_code: details.bank_code || null,
+          p_transfer_code: transfer.transfer_code || null,
+          p_failure_reason: transfer.reason || transfer.message || null
+        });
+        if (error) throw error;
+      } catch (e) {
+        console.error('withdrawal transfer webhook failed', e.message);
+        return res.sendStatus(500); // Paystack retries; event processing is idempotent
+      }
     }
     res.sendStatus(200);
   }));
