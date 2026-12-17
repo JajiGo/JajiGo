@@ -314,10 +314,157 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Admin: withdrawals ----------
   app.get('/api/admin/withdrawals', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, account_name, status, admin_note, created_at, paid_at, wallet_accounts(business_id, businesses(name), profiles(full_name, phone))')
+    const { data } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, bank_code, account_number, account_name, status, admin_note, created_at, paid_at, transfer_status, transfer_reference, transfer_code, wallet_accounts(business_id, businesses(name), profiles(full_name, phone)))'
       .order('created_at', { ascending: false }).limit(100);
     res.json({ withdrawals: data || [] });
   }));
+  app.post('/api/admin/withdrawals/:id/initiate-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
+    if (!PAYOUTS_ENABLED) throw fail(503, 'Paystack transfers are not enabled on this server.');
+    const id = uuid(req.params.id);
+    const withdrawal = await loadAdminWithdrawal(id);
+    assertPayableWithdrawal(withdrawal);
+    if (['unknown','success','failed','reversed','abandoned','blocked','rejected'].includes(withdrawal.transfer_status)) {
+      throw fail(409, 'This transfer requires reconciliation or is already final.');
+    }
+
+    const bank = await getTransferBank(withdrawal.bank_code);
+    const resolvedName = await resolveBankAccount(withdrawal.account_number, bank.code);
+    if (normalizeAccountName(resolvedName) !== normalizeAccountName(withdrawal.account_name)) {
+      throw fail(409, 'The beneficiary account name no longer matches Paystack verification.');
+    }
+
+    let recipientCode = withdrawal.transfer_recipient_code;
+    let reference = withdrawal.transfer_reference;
+    if (!recipientCode) {
+      if (reference) throw fail(409, 'A transfer reference exists without a saved recipient. Reconcile before proceeding.');
+      const recipient = await paystack('/transferrecipient', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'nuban',
+          name: resolvedName,
+          account_number: withdrawal.account_number,
+          bank_code: bank.code,
+          currency: 'NGN'
+        })
+      });
+      const details = recipient.details || {};
+      if (!recipient.recipient_code ||
+          String(details.account_number || '').replace(/\D/g, '') !== withdrawal.account_number ||
+          String(details.bank_code || '') !== bank.code) {
+        throw fail(409, 'Paystack recipient details did not match the verified bank account.');
+      }
+      recipientCode = recipient.recipient_code;
+    }
+
+    if (!reference) reference = 'jajigo_wd_' + crypto.randomBytes(12).toString('hex');
+    const { data: prepared, error: prepareError } = await db.rpc('prepare_withdrawal_transfer', {
+      p_id: id,
+      p_admin: req.user.id,
+      p_reference: reference,
+      p_recipient_code: recipientCode,
+      p_transfer_code: withdrawal.transfer_code || null
+    });
+    if (prepareError) throw prepareError;
+    withdrawal.transfer_reference = reference;
+    withdrawal.transfer_recipient_code = recipientCode;
+    withdrawal.transfer_status = prepared && prepared.transfer_status || 'pending';
+
+    // If an earlier request may have reached Paystack, verify the SAME reference
+    // before retrying. Never mint a second reference for an ambiguous attempt.
+    if (prepared && prepared.status === 'already_prepared') {
+      if (['otp','received'].includes(withdrawal.transfer_status)) {
+        try {
+          const existing = await verifyTransfer(reference);
+          const result = await recordVerifiedTransfer(existing, withdrawal, req.user.id, 'admin.transfer.reconcile');
+          return res.json({ ok: true, reference, ...result });
+        } catch (error) {
+          if (!isTransferNotFound(error)) throw error;
+          return res.json({ ok: true, reference, status: withdrawal.transfer_status, transfer_code: withdrawal.transfer_code || null });
+        }
+      }
+      try {
+        const existing = await verifyTransfer(reference);
+        const result = await recordVerifiedTransfer(existing, withdrawal, req.user.id, 'admin.transfer.reconcile');
+        return res.json({ ok: true, reference, ...result });
+      } catch (error) {
+        if (!isTransferNotFound(error)) throw error;
+      }
+    }
+
+    let transfer;
+    try {
+      transfer = await paystack('/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          source: 'balance',
+          amount: Number(withdrawal.amount_kobo),
+          currency: 'NGN',
+          reference,
+          recipient: recipientCode,
+          reason: 'JajiGo withdrawal'
+        })
+      });
+    } catch (error) {
+      // A timeout or duplicate-reference response is ambiguous. Keep funds reserved
+      // and require reconciliation; the next attempt will verify this same reference.
+      throw error;
+    }
+
+    if (transfer.reference !== reference ||
+        Number(transfer.amount) !== Number(withdrawal.amount_kobo) ||
+        String(transfer.currency || '').toUpperCase() !== 'NGN') {
+      await saveNonFinalTransferState(withdrawal, req.user.id, 'unknown', transfer.transfer_code);
+      throw fail(409, 'Paystack transfer response did not match the withdrawal. It has been frozen for reconciliation.');
+    }
+
+    const status = normalizeTransferStatus(transfer.status);
+    if (['pending','otp','received','unknown'].includes(status)) {
+      const result = await saveNonFinalTransferState(withdrawal, req.user.id, status, transfer.transfer_code);
+      return res.json({ ok: true, reference, ...result, transfer_code: transfer.transfer_code || null, otp_required: status === 'otp' });
+    }
+
+    const verified = await verifyTransfer(reference);
+    const result = await recordVerifiedTransfer(verified, withdrawal, req.user.id, 'admin.transfer.initiated');
+    res.json({ ok: true, reference, ...result });
+  }));
+
+  app.post('/api/admin/withdrawals/:id/finalize-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
+    if (!PAYOUTS_ENABLED) throw fail(503, 'Paystack transfers are not enabled on this server.');
+    const b = validate(z.object({ otp: z.string().regex(/^\d{4,8}$/) }), req.body);
+    const withdrawal = await loadAdminWithdrawal(uuid(req.params.id));
+    assertPayableWithdrawal(withdrawal);
+    if (withdrawal.transfer_status !== 'otp' || !withdrawal.transfer_code || !withdrawal.transfer_reference) {
+      throw fail(409, 'This withdrawal is not waiting for transfer OTP approval.');
+    }
+
+    const finalized = await paystack('/transfer/finalize_transfer', {
+      method: 'POST',
+      body: JSON.stringify({ transfer_code: withdrawal.transfer_code, otp: b.otp })
+    });
+    if (finalized.reference !== withdrawal.transfer_reference) {
+      throw fail(409, 'Paystack returned a mismatched transfer reference. Reconcile this withdrawal.');
+    }
+    const status = normalizeTransferStatus(finalized.status);
+    if (['pending','otp','received','unknown'].includes(status)) {
+      const result = await saveNonFinalTransferState(withdrawal, req.user.id, status, finalized.transfer_code || withdrawal.transfer_code);
+      return res.json({ ok: true, reference: withdrawal.transfer_reference, ...result, otp_required: status === 'otp' });
+    }
+    const verified = await verifyTransfer(withdrawal.transfer_reference);
+    const result = await recordVerifiedTransfer(verified, withdrawal, req.user.id, 'admin.transfer.finalized');
+    res.json({ ok: true, reference: withdrawal.transfer_reference, ...result });
+  }));
+
+  app.post('/api/admin/withdrawals/:id/reconcile-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
+    if (!PAYOUTS_ENABLED) throw fail(503, 'Paystack transfers are not enabled on this server.');
+    const withdrawal = await loadAdminWithdrawal(uuid(req.params.id));
+    if (!withdrawal.transfer_reference || !withdrawal.transfer_recipient_code) {
+      throw fail(409, 'No prepared Paystack transfer exists for this withdrawal.');
+    }
+    const transfer = await verifyTransfer(withdrawal.transfer_reference);
+    const result = await recordVerifiedTransfer(transfer, withdrawal, req.user.id, 'admin.transfer.reconcile');
+    res.json({ ok: true, reference: withdrawal.transfer_reference, ...result });
+  }));
+
   app.patch('/api/admin/withdrawals/:id', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ action: z.enum(['paid', 'reject']), note: z.string().trim().max(300).optional() }), req.body);
     if (b.action === 'reject' && !b.note) throw fail(400, 'A reason is required');
