@@ -137,7 +137,7 @@ begin
   if p_reference is null or nullif(btrim(p_reference),'') is null then
     raise exception 'transfer_reference_required';
   end if;
-  if p_status not in ('pending','otp','received','unknown') then
+  if p_status is null or p_status not in ('pending','otp','received','unknown') then
     raise exception 'non_final_transfer_status_required';
   end if;
 
@@ -158,6 +158,8 @@ begin
   if wr.transfer_status='unknown' and p_status<>'unknown' then
     raise exception 'transfer_requires_reconciliation';
   end if;
+  if wr.transfer_status='otp' and p_status='pending' then raise exception 'transfer_state_regression'; end if;
+  if wr.transfer_status='received' and p_status in ('pending','otp') then raise exception 'transfer_state_regression'; end if;
 
   update public.withdrawal_requests
   set transfer_status=p_status,
