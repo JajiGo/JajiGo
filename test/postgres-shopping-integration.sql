@@ -447,6 +447,12 @@ begin
     'jajigo_wd_success_000001','RCP_test_success',null
   );
   if result->>'status' <> 'prepared' then raise exception 'first transfer preparation failed: %',result; end if;
+  result := public.set_withdrawal_transfer_state(
+    '81000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','otp','TRF_test_success'
+  );
+  if result->>'status' <> 'otp' then raise exception 'OTP state was not persisted: %',result; end if;
   result := public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000001',
     '10000000-0000-0000-0000-000000000001',
