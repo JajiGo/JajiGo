@@ -20,6 +20,30 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!r.ok || !j.status) throw fail(502, j.message || 'Paystack could not be reached');
     return j.data;
   }
+  async function listTransferBanks() {
+    const data = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=100');
+    return (Array.isArray(data) ? data : [])
+      .filter(bank => bank && bank.code && bank.name && bank.type === 'nuban' && bank.active !== false && bank.is_deleted !== true)
+      .map(bank => ({ code: String(bank.code), name: String(bank.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async function getTransferBank(code) {
+    const bank = (await listTransferBanks()).find(item => item.code === String(code));
+    if (!bank) throw fail(400, 'Choose a supported Nigerian bank from the list.');
+    return bank;
+  }
+  async function resolveBankAccount(accountNumber, bankCode) {
+    const data = await paystack('/bank/resolve?account_number=' + encodeURIComponent(accountNumber) +
+      '&bank_code=' + encodeURIComponent(bankCode));
+    const resolvedNumber = String(data.account_number || '').replace(/\D/g, '');
+    const accountName = String(data.account_name || '').trim();
+    if (resolvedNumber !== accountNumber || !accountName) {
+      throw fail(400, 'Paystack could not verify that bank account. Check the bank and account number.');
+    }
+    return accountName;
+  }
+  const normalizeAccountName = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-NG');
+
   async function paymentMode() {
     const { data } = await db.from('platform_settings').select('value').eq('key', 'payment_mode_shopping').maybeSingle();
     return data && data.value === 'provider_collects' ? 'provider_collects' : 'jajigo_collects';
@@ -44,6 +68,20 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }
 
   app.get('/api/payments/mode', wrap(async (req, res) => res.json({ shopping: await paymentMode() })));
+
+  // Bank names and codes always come from Paystack, never from a hard-coded UI list.
+  app.get('/api/payments/banks', limiter, wrap(async (req, res) => {
+    res.json({ banks: await listTransferBanks() });
+  }));
+  app.post('/api/payments/resolve-account', requireAuth, limiter, wrap(async (req, res) => {
+    const b = validate(z.object({
+      bank_code: z.string().trim().min(1).max(20),
+      account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits')
+    }), req.body);
+    const bank = await getTransferBank(b.bank_code);
+    const account_name = await resolveBankAccount(b.account_number, bank.code);
+    res.json({ bank_code: bank.code, bank_name: bank.name, account_number: b.account_number, account_name });
+  }));
 
   // ---------- Start a payment: the amount always comes from the order in the database ----------
   app.post('/api/payments/initialize', requireAuth, limiter, wrap(async (req, res) => {
@@ -136,9 +174,21 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       withdrawals: wd.map((x) => ({ ...x, account_number: '••••' + String(x.account_number).slice(-4) })) });
   }));
   app.post('/api/wallet/withdraw', requireAuth, limiter, wrap(async (req, res) => {
-    const b = validate(z.object({ amount_kobo: z.number().int().positive(), bank_name: z.string().trim().min(2).max(60),
-      account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'), account_name: z.string().trim().min(3).max(100) }), req.body);
-    const { data, error } = await db.rpc('request_withdrawal', { p_user: req.user.id, p_amount: b.amount_kobo, p_bank_name: b.bank_name, p_bank_code: null, p_acct: b.account_number, p_acct_name: b.account_name });
+    const b = validate(z.object({
+      amount_kobo: z.number().int().positive(),
+      bank_code: z.string().trim().min(1).max(20),
+      account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'),
+      account_name: z.string().trim().min(3).max(100)
+    }), req.body);
+    const bank = await getTransferBank(b.bank_code);
+    const resolvedName = await resolveBankAccount(b.account_number, bank.code);
+    if (normalizeAccountName(resolvedName) !== normalizeAccountName(b.account_name)) {
+      throw fail(409, 'The verified account name changed. Verify your bank details again before requesting withdrawal.');
+    }
+    const { data, error } = await db.rpc('request_withdrawal', {
+      p_user: req.user.id, p_amount: b.amount_kobo, p_bank_name: bank.name,
+      p_bank_code: bank.code, p_acct: b.account_number, p_acct_name: resolvedName
+    });
     if (error) {
       const m = error.message || '';
       throw fail(400, m.includes('min_withdrawal') ? 'That is below the minimum withdrawal.' : m.includes('insufficient_balance') ? 'You do not have that much in your wallet.'
@@ -149,8 +199,17 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Shop owner withdraws earnings that have been released (delivered orders only) ----------
   app.post('/api/wallet/seller-withdraw', requireAuth, limiter, wrap(async (req, res) => {
-    const b = validate(z.object({ amount_kobo: z.number().int().positive(), bank_name: z.string().trim().min(2).max(60),
-      account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'), account_name: z.string().trim().min(3).max(100) }), req.body);
+    const b = validate(z.object({
+      amount_kobo: z.number().int().positive(),
+      bank_code: z.string().trim().min(1).max(20),
+      account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'),
+      account_name: z.string().trim().min(3).max(100)
+    }), req.body);
+    const bank = await getTransferBank(b.bank_code);
+    const resolvedName = await resolveBankAccount(b.account_number, bank.code);
+    if (normalizeAccountName(resolvedName) !== normalizeAccountName(b.account_name)) {
+      throw fail(409, 'The verified account name changed. Verify your bank details again before requesting withdrawal.');
+    }
     const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query.business_id || '').trim();
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
@@ -161,7 +220,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const shopId = shops[0].id;
     const { data, error } = await db.rpc('request_seller_withdrawal_for_business', {
       p_user: req.user.id, p_business_id: shopId, p_amount: b.amount_kobo,
-      p_bank_name: b.bank_name, p_acct: b.account_number, p_acct_name: b.account_name
+      p_bank_name: bank.name, p_bank_code: bank.code,
+      p_acct: b.account_number, p_acct_name: resolvedName
     });
     if (error) {
       const m = error.message || '';
