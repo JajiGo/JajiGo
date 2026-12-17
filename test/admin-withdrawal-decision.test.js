@@ -80,7 +80,7 @@ test('manual paid decision is blocked in the API before reaching an un-migrated 
 test('already-decided withdrawals are not treated as a second successful decision', async () => {
   const h = harness({ error: { message: 'already_decided' } });
   const route = h.routes.get('PATCH /api/admin/withdrawals/:id').at(-1);
-  await assert.rejects(route(request('paid'), response()), /already decided/);
+  await assert.rejects(route(request('reject', 'Duplicate decision'), response()), /already decided/);
   assert.equal(h.rpcCalls.length, 1);
 });
 
