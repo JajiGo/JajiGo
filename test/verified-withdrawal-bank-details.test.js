@@ -42,7 +42,8 @@ test('new customer and seller withdrawal requests store verified bank codes', ()
 });
 
 test('withdrawal requests stay disabled until the full Paystack transfer lifecycle is ready', () => {
-  assert.ok(payments.includes('const PAYOUTS_ENABLED = false'));
+  assert.ok(payments.includes('payoutsEnabled = false'));
+  assert.ok(payments.includes('const PAYOUTS_ENABLED = payoutsEnabled === true'));
   assert.ok((payments.match(/if \(!PAYOUTS_ENABLED\)/g) || []).length >= 2);
 });
 test('withdrawal buttons are hidden in the customer and seller wallet UI', () => {
