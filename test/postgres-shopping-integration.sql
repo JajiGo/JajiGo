@@ -431,7 +431,7 @@ values ('50000000-0000-0000-0000-000000000004',
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000001',
+  '81000000-0000-0000-0000-000000000001',
   '50000000-0000-0000-0000-000000000004',
   25000,'Test Bank','044','0123456789','Test Account'
 );
@@ -442,13 +442,13 @@ do $prepare_success$
 declare result jsonb;
 begin
   result := public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000001',
+    '81000000-0000-0000-0000-000000000001',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_success_000001','RCP_test_success',null
   );
   if result->>'status' <> 'prepared' then raise exception 'first transfer preparation failed: %',result; end if;
   result := public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000001',
+    '81000000-0000-0000-0000-000000000001',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_success_000001','RCP_test_success',null
   );
@@ -469,10 +469,10 @@ begin
     25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
   );
   if result->>'status' <> 'duplicate_event' then raise exception 'duplicate event was not ignored: %',result; end if;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'paid' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'paid' then
     raise exception 'verified success did not mark withdrawal paid';
   end if;
-  if (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'success' then
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'success' then
     raise exception 'verified transfer status was not saved';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
@@ -488,7 +488,7 @@ $success_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000002',
+  '81000000-0000-0000-0000-000000000002',
   '50000000-0000-0000-0000-000000000004',
   30000,'Test Bank','044','0123456789','Test Account'
 );
@@ -499,7 +499,7 @@ do $failure_event$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000002',
+    '81000000-0000-0000-0000-000000000002',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_failure_000002','RCP_test_failure',null
   );
@@ -513,7 +513,7 @@ begin
     30000,'NGN','RCP_test_failure','0123456789','044','TRF_test_failure','Repeated failure'
   );
   if result->>'status' <> 'already_released' then raise exception 'second failure event released funds again: %',result; end if;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'rejected' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000002') <> 'rejected' then
     raise exception 'failed transfer did not reject withdrawal';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
@@ -529,7 +529,7 @@ $failure_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000003',
+  '81000000-0000-0000-0000-000000000003',
   '50000000-0000-0000-0000-000000000004',
   10000,'Test Bank','044','0123456789','Test Account'
 );
@@ -540,7 +540,7 @@ do $reversal_event$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000003',
+    '81000000-0000-0000-0000-000000000003',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_reverse_000003','RCP_test_reverse',null
   );
@@ -554,7 +554,7 @@ begin
     10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse','Transfer reversed'
   );
   if result->>'status' <> 'funds_released' then raise exception 'verified reversal did not restore funds: %',result; end if;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000003') <> 'rejected' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000003') <> 'rejected' then
     raise exception 'reversed transfer did not move withdrawal out of paid state';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
@@ -570,7 +570,7 @@ $reversal_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000004',
+  '81000000-0000-0000-0000-000000000004',
   '50000000-0000-0000-0000-000000000004',
   5000,'Test Bank','044','0123456789','Test Account'
 );
@@ -581,7 +581,7 @@ do $mismatch_event$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000004',
+    '81000000-0000-0000-0000-000000000004',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_mismatch_000004','RCP_test_mismatch',null
   );
@@ -597,7 +597,7 @@ begin
   if result->>'status' <> 'verification_mismatch' then raise exception 'null amount was not rejected: %',result; end if;
   begin
     perform public.decide_withdrawal(
-      '80000000-0000-0000-0000-000000000004',
+      '81000000-0000-0000-0000-000000000004',
       '10000000-0000-0000-0000-000000000001',
       'reject','Manual review'
     );
@@ -605,7 +605,7 @@ begin
   exception when others then
     if sqlerrm <> 'transfer_in_progress' then raise; end if;
   end;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000004') <> 'pending' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000004') <> 'pending' then
     raise exception 'blocked manual rejection changed withdrawal state';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 70000 then
@@ -619,7 +619,7 @@ $mismatch_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000005',
+  '81000000-0000-0000-0000-000000000005',
   '50000000-0000-0000-0000-000000000004',
   3000,'Test Bank','044','0123456789','Test Account'
 );
@@ -630,7 +630,7 @@ do $unknown_event$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '80000000-0000-0000-0000-000000000005',
+    '81000000-0000-0000-0000-000000000005',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_unknown_000005','RCP_test_unknown',null
   );
@@ -641,7 +641,7 @@ begin
   if result->>'status' <> 'unknown_status' then raise exception 'unknown provider status was not frozen: %',result; end if;
   begin
     perform public.decide_withdrawal(
-      '80000000-0000-0000-0000-000000000005',
+      '81000000-0000-0000-0000-000000000005',
       '10000000-0000-0000-0000-000000000001',
       'reject','Manual review'
     );
@@ -649,10 +649,10 @@ begin
   exception when others then
     if sqlerrm <> 'transfer_in_progress' then raise; end if;
   end;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000005') <> 'pending' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'pending' then
     raise exception 'unknown transfer changed withdrawal status';
   end if;
-  if (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000005') <> 'unknown' then
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'unknown' then
     raise exception 'unknown transfer state was not persisted';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
@@ -667,7 +667,7 @@ $unknown_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '80000000-0000-0000-0000-000000000006',
+  '81000000-0000-0000-0000-000000000006',
   '50000000-0000-0000-0000-000000000004',
   4000,'Test Bank','044','0123456789','Test Account'
 );
@@ -678,12 +678,12 @@ do $manual_reject$
 declare result jsonb;
 begin
   result := public.decide_withdrawal(
-    '80000000-0000-0000-0000-000000000006',
+    '81000000-0000-0000-0000-000000000006',
     '10000000-0000-0000-0000-000000000001',
     'reject','Beneficiary details need correction'
   );
   if result->>'status' <> 'reject' then raise exception 'manual rejection failed: %',result; end if;
-  if (select funds_released_at from withdrawal_requests where id='80000000-0000-0000-0000-000000000006') is null then
+  if (select funds_released_at from withdrawal_requests where id='81000000-0000-0000-0000-000000000006') is null then
     raise exception 'manual rejection did not record funds release';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
@@ -691,7 +691,7 @@ begin
   end if;
   begin
     perform public.decide_withdrawal(
-      '80000000-0000-0000-0000-000000000006',
+      '81000000-0000-0000-0000-000000000006',
       '10000000-0000-0000-0000-000000000001',
       'reject','Duplicate rejection'
     );
