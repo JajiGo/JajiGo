@@ -91,9 +91,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }
   function assertTransferRecipient(recipient, expectedCode, withdrawal, bank, resolvedName) {
     const details = recipient && recipient.details || {};
-    if (!recipient || recipient.recipient_code !== expectedCode ||
+    if (!recipient || !expectedCode || recipient.recipient_code !== expectedCode ||
         recipient.type !== 'nuban' || String(recipient.currency || '').toUpperCase() !== 'NGN' ||
-        recipient.active === false || recipient.is_deleted === true ||
+        recipient.active !== true || recipient.is_deleted === true || recipient.isDeleted === true ||
         String(details.account_number || '').replace(/\D/g, '') !== String(withdrawal.account_number) ||
         String(details.bank_code || '') !== String(bank.code) ||
         normalizeAccountName(recipient.name) !== normalizeAccountName(resolvedName)) {
