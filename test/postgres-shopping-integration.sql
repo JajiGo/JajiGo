@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
+\i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
@@ -301,5 +302,73 @@ begin
   end if;
 end
 $refund_retry$;
+
+
+-- Withdrawal decisions: a manual paid action is blocked without Paystack proof.
+-- Rejection restores the reserved balance once and is retry-safe.
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-000000000103',
+        '10000000-0000-0000-0000-000000000103',null,0,0);
+
+insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
+values ('80000000-0000-0000-0000-000000000001',
+        '50000000-0000-0000-0000-000000000103',2500,'pending');
+
+do $withdrawal_paid_guard$
+begin
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000103',
+      'paid',null
+    );
+    raise exception 'expected payout transfer guard';
+  exception when others then
+    if sqlerrm <> 'payout_transfer_required' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'pending' then
+    raise exception 'unverified payout changed withdrawal status';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 0 then
+    raise exception 'unverified payout changed reserved wallet funds';
+  end if;
+end
+$withdrawal_paid_guard$;
+
+select public.decide_withdrawal(
+  '80000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000103',
+  'reject','Bank details could not be verified'
+);
+
+do $withdrawal_reject_retry$
+begin
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'rejected' then
+    raise exception 'withdrawal rejection was not persisted';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'rejected withdrawal did not restore exact reserved balance';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000103' and kind='adjustment') <> 1 then
+    raise exception 'withdrawal rejection did not write exactly one ledger entry';
+  end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000103',
+      'reject','Retry rejection'
+    );
+    raise exception 'expected already-decided guard';
+  exception when others then
+    if sqlerrm <> 'already_decided' then raise; end if;
+  end;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'repeated rejection credited wallet twice';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000103' and kind='adjustment') <> 1 then
+    raise exception 'repeated rejection wrote a duplicate ledger entry';
+  end if;
+end
+$withdrawal_reject_retry$;
 
 \echo 'POSTGRES SHOPPING MIGRATION INTEGRATION TESTS PASSED'
