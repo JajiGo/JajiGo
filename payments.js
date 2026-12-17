@@ -205,11 +205,6 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'),
       account_name: z.string().trim().min(3).max(100)
     }), req.body);
-    const bank = await getTransferBank(b.bank_code);
-    const resolvedName = await resolveBankAccount(b.account_number, bank.code);
-    if (normalizeAccountName(resolvedName) !== normalizeAccountName(b.account_name)) {
-      throw fail(409, 'The verified account name changed. Verify your bank details again before requesting withdrawal.');
-    }
     const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query.business_id || '').trim();
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
@@ -218,6 +213,11 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!shops || !shops.length) throw fail(403, 'Register an approved Shopping business first.');
     if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose earnings you want to withdraw.');
     const shopId = shops[0].id;
+    const bank = await getTransferBank(b.bank_code);
+    const resolvedName = await resolveBankAccount(b.account_number, bank.code);
+    if (normalizeAccountName(resolvedName) !== normalizeAccountName(b.account_name)) {
+      throw fail(409, 'The verified account name changed. Verify your bank details again before requesting withdrawal.');
+    }
     const { data, error } = await db.rpc('request_seller_withdrawal_for_business', {
       p_user: req.user.id, p_business_id: shopId, p_amount: b.amount_kobo,
       p_bank_name: bank.name, p_bank_code: bank.code,
