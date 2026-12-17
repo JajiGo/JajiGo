@@ -72,3 +72,67 @@ test('verified successful transfer must match reference, amount, NGN and destina
   }, withdrawal), /transfer_recipient_mismatch/);
   assert.throws(() => assertVerifiedTransferMatchesWithdrawal({ ...transfer, status: 'pending' }, withdrawal), /transfer_not_successful/);
 });
+
+
+function webhookRouteHarness() {
+  const routes = new Map();
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers); },
+    post(path, ...handlers) { routes.set('POST ' + path, handlers); },
+    patch(path, ...handlers) { routes.set('PATCH ' + path, handlers); },
+    put(path, ...handlers) { routes.set('PUT ' + path, handlers); }
+  };
+  payments({
+    app, db: {},
+    requireAuth: (_req, _res, next) => next(),
+    requireRole: () => (_req, _res, next) => next(),
+    wrap: fn => fn,
+    validate: (schema, data) => schema.parse(data)
+  });
+  return routes.get('POST /api/payments/webhook').at(-1);
+}
+
+function webhookResponse() {
+  return { code: null, sendStatus(code) { this.code = code; return this; } };
+}
+
+test('payment webhook route accepts the timestamped Paystack-Signature header', async () => {
+  const previous = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  try {
+    const route = webhookRouteHarness();
+    const body = Buffer.from('{"event":"test.event"}');
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(body).digest('hex');
+    const res = webhookResponse();
+    await route({
+      rawBody: body,
+      headers: { 'paystack-signature': 't=' + timestamp + ',v1=whk_test:' + digest },
+      body: { event: 'test.event' }
+    }, res);
+    assert.equal(res.code, 200);
+  } finally {
+    if (previous === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previous;
+  }
+});
+
+test('payment webhook route retains legacy signature support and rejects invalid signatures', async () => {
+  const previous = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  try {
+    const route = webhookRouteHarness();
+    const body = Buffer.from('{"event":"test.event"}');
+    const digest = crypto.createHmac('sha512', secret).update(body).digest('hex');
+    const valid = webhookResponse();
+    await route({ rawBody: body, headers: { 'x-paystack-signature': digest }, body: { event: 'test.event' } }, valid);
+    assert.equal(valid.code, 200);
+
+    const invalid = webhookResponse();
+    await route({ rawBody: body, headers: { 'paystack-signature': 't=1,v1=bad' }, body: { event: 'test.event' } }, invalid);
+    assert.equal(invalid.code, 401);
+  } finally {
+    if (previous === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previous;
+  }
+});
