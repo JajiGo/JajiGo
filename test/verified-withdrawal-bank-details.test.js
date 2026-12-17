@@ -17,7 +17,7 @@ test('legacy seller withdrawal RPC is removed so new requests cannot omit bank c
 
 test('seller withdrawal RPC requires and stores the bank code', () => {
   assert.match(migration, /p_bank_code text/);
-  assert.match(migration, /nullif\(btrim\(p_bank_code\),' '\) is null/);
+  assert.ok(migration.includes("nullif(btrim(p_bank_code),'') is null"));
   assert.match(migration, /bank_name,bank_code,account_number,account_name/);
   assert.match(migration, /btrim\(p_bank_code\)/);
 });
