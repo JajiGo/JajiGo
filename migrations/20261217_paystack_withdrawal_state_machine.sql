@@ -336,7 +336,7 @@ begin
   if not found then raise exception 'not found'; end if;
   if wr.status <> 'pending' then raise exception 'already_decided'; end if;
   if p_action='paid' then raise exception 'payout_transfer_required'; end if;
-  if wr.transfer_status in ('pending','otp','received') then
+  if wr.transfer_status in ('pending','otp','received','unknown') then
     raise exception 'transfer_in_progress';
   end if;
 
