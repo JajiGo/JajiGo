@@ -376,10 +376,19 @@ $withdrawal_reject_retry$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 
 -- Seller withdrawal requests must persist the verified bank code.
-insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
-values ('50000000-0000-0000-0000-000000000005',
-        '10000000-0000-0000-0000-000000000001',
-        '20000000-0000-0000-0000-000000000001',0,100000);
+update wallet_accounts
+set pending_kobo=0,available_kobo=100000
+where owner_id='10000000-0000-0000-0000-000000000001'
+  and business_id='20000000-0000-0000-0000-000000000001';
+do $seller_wallet_exists$
+begin
+  if not exists(
+    select 1 from wallet_accounts
+    where owner_id='10000000-0000-0000-0000-000000000001'
+      and business_id='20000000-0000-0000-0000-000000000001'
+  ) then raise exception 'seller wallet fixture missing'; end if;
+end
+$seller_wallet_exists$;
 
 do $seller_bank_details$
 declare wid uuid;
@@ -406,7 +415,7 @@ begin
   if (select account_number from withdrawal_requests where id=wid) <> '0123456789' then
     raise exception 'seller withdrawal did not persist verified account number';
   end if;
-  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000005') <> 50000 then
+  if (select available_kobo from wallet_accounts where owner_id='10000000-0000-0000-0000-000000000001' and business_id='20000000-0000-0000-0000-000000000001') <> 50000 then
     raise exception 'seller withdrawal did not reserve wallet funds';
   end if;
 end
