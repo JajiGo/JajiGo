@@ -75,7 +75,7 @@ test('verified successful transfer must match reference, amount, NGN and destina
 });
 
 
-function webhookRouteHarness() {
+function webhookRouteHarness(db = {}) {
   const routes = new Map();
   const app = {
     get(path, ...handlers) { routes.set('GET ' + path, handlers); },
@@ -84,7 +84,7 @@ function webhookRouteHarness() {
     put(path, ...handlers) { routes.set('PUT ' + path, handlers); }
   };
   payments({
-    app, db: {},
+    app, db,
     requireAuth: (_req, _res, next) => next(),
     requireRole: () => (_req, _res, next) => next(),
     wrap: fn => fn,
@@ -135,5 +135,70 @@ test('payment webhook route retains legacy signature support and rejects invalid
   } finally {
     if (previous === undefined) delete process.env.PAYSTACK_SECRET_KEY;
     else process.env.PAYSTACK_SECRET_KEY = previous;
+  }
+});
+
+
+test('transfer webhook verifies provider status before calling the database state machine', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousFetch = global.fetch;
+  const calls = [];
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      async json() {
+        return {
+          status: true,
+          data: {
+            reference: 'jajigo_wd_test_transfer_1234',
+            status: 'success',
+            amount: 25000,
+            currency: 'NGN',
+            transfer_code: 'TRF_test',
+            recipient: {
+              recipient_code: 'RCP_test',
+              details: { account_number: '0123456789', bank_code: '044' }
+            }
+          }
+        };
+      }
+    };
+  };
+  try {
+    const rpcCalls = [];
+    const route = webhookRouteHarness({
+      async rpc(name, args) { rpcCalls.push({ name, args }); return { error: null }; }
+    });
+    const body = Buffer.from(JSON.stringify({
+      event: 'transfer.success',
+      data: { reference: 'jajigo_wd_test_transfer_1234' }
+    }));
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(body).digest('hex');
+    const res = webhookResponse();
+    await route({
+      rawBody: body,
+      headers: { 'paystack-signature': 't=' + timestamp + ',v1=whk_test:' + digest },
+      body: JSON.parse(body.toString())
+    }, res);
+
+    assert.equal(res.code, 200);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/transfer\/verify\/jajigo_wd_test_transfer_1234$/);
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, 'record_paystack_withdrawal_event');
+    assert.equal(rpcCalls[0].args.p_transfer_status, 'success');
+    assert.equal(rpcCalls[0].args.p_amount_kobo, 25000);
+    assert.equal(rpcCalls[0].args.p_currency, 'NGN');
+    assert.equal(rpcCalls[0].args.p_recipient_code, 'RCP_test');
+    assert.equal(rpcCalls[0].args.p_account_number, '0123456789');
+    assert.equal(rpcCalls[0].args.p_bank_code, '044');
+    assert.match(rpcCalls[0].args.p_event_key, /^[a-f0-9]{64}$/);
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
   }
 });
