@@ -427,7 +427,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         })
       });
     } catch (error) {
-      const duplicateReference = /reference already exists|unique reference|already used/i.test(String(error.message || ''));
+      const duplicateReference = /duplicate reference|reference.*(already exists|already used|duplicate)|unique reference/i.test(String(error.message || ''));
       if (Number(error.providerStatus) >= 400 && Number(error.providerStatus) < 500) {
         try {
           const existing = await verifyTransfer(reference);
