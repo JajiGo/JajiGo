@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
+const { verifyPaystackWebhookSignature } = require('./payout-transfers');
 
 module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate }) {
   const KEY = process.env.PAYSTACK_SECRET_KEY;                    // secret: only ever on the server
@@ -215,10 +216,10 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- Paystack calls us (signature checked on the raw request body) ----------
   app.post('/api/payments/webhook', wrap(async (req, res) => {
     if (!KEY || !req.rawBody) return res.sendStatus(503);
-    const sig = String(req.headers['x-paystack-signature'] || '');
-    const expected = crypto.createHmac('sha512', KEY).update(req.rawBody).digest('hex');
-    const a = Buffer.from(sig), b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
+    const sig = String(req.headers['paystack-signature'] || req.headers['x-paystack-signature'] || '');
+    if (!verifyPaystackWebhookSignature({ rawBody: req.rawBody, signature: sig, secret: KEY })) {
+      return res.sendStatus(401);
+    }
     const ev = req.body || {};
     if (ev.event === 'charge.success' && ev.data && ev.data.reference) {
       try { await confirmAndSettle(String(ev.data.reference)); } catch (e) { console.error('webhook settle failed', e.message); return res.sendStatus(500); } // Paystack will retry
