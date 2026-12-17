@@ -26,7 +26,7 @@ test('transfer preparation is locked, bank-validated, and retry-idempotent', () 
 
 test('transfer confirmation requires exact reference, amount, NGN, recipient, account and bank', () => {
   assert.match(migration, /where transfer_reference = p_transfer_reference[\s\S]*?for update/);
-  assert.match(migration, /wr\.amount_kobo <> p_amount_kobo/);
+  assert.match(migration, /p_amount_kobo is null or p_amount_kobo <= 0 or wr\.amount_kobo <> p_amount_kobo/);
   assert.match(migration, /upper\(coalesce\(p_currency,''\)\) <> 'NGN'/);
   assert.match(migration, /wr\.transfer_recipient_code is distinct from p_recipient_code/);
   assert.match(migration, /wr\.account_number is distinct from p_account_number/);
