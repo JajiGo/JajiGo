@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
+\i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
@@ -258,5 +259,47 @@ begin
   end if;
 end
 $provider_refund_guard$;
+
+
+-- A repeated successful Paystack webhook for an unsupported payment scope
+-- must not credit the customer's wallet more than once.
+update wallet_accounts
+set available_kobo = 0
+where id = '50000000-0000-0000-0000-000000000002';
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1200,1200,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('REFUND-RETRY-1','services',
+        '63000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000001',
+        1200,'initialized','jajigo_collects');
+
+do $refund_retry$
+declare
+  first_result jsonb;
+  retry_result jsonb;
+begin
+  first_result := public.settle_payment('REFUND-RETRY-1',1200,'test','{}'::jsonb);
+  retry_result := public.settle_payment('REFUND-RETRY-1',1200,'test','{}'::jsonb);
+
+  if first_result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'unsupported payment scope was not returned to wallet';
+  end if;
+  if retry_result->>'status' <> 'already_settled' then
+    raise exception 'repeated refund was not treated as already settled';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 1200 then
+    raise exception 'repeated webhook credited the customer wallet more than once';
+  end if;
+  if (select status from payment_records where reference='REFUND-RETRY-1') <> 'refunded' then
+    raise exception 'payment record did not retain refunded status';
+  end if;
+end
+$refund_retry$;
 
 \echo 'POSTGRES SHOPPING MIGRATION INTEGRATION TESTS PASSED'
