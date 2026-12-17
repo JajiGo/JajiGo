@@ -181,7 +181,11 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ action: z.enum(['paid', 'reject']), note: z.string().trim().max(300).optional() }), req.body);
     if (b.action === 'reject' && !b.note) throw fail(400, 'A reason is required');
     const { error } = await db.rpc('decide_withdrawal', { p_id: uuid(req.params.id), p_admin: req.user.id, p_action: b.action, p_note: b.note || null });
-    if (error) throw fail(400, /already_decided/.test(error.message) ? 'This withdrawal was already decided.' : 'Could not update the withdrawal');
+    if (error) {
+      if (/already_decided/.test(error.message)) throw fail(409, 'This withdrawal was already decided.');
+      if (/payout_transfer_required/.test(error.message)) throw fail(409, 'A verified Paystack transfer is required before a withdrawal can be marked paid.');
+      throw fail(400, 'Could not update the withdrawal');
+    }
     res.json({ ok: true });
   }));
 
