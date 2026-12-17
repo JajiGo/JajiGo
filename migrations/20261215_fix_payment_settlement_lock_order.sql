@@ -49,6 +49,12 @@ begin
     raise exception 'payment reference changed';
   end if;
 
+  -- Repeated webhook / browser verification is harmless. This must run
+  -- before every refund branch so a retry cannot credit the customer twice.
+  if pr.status in ('success', 'refunded') then
+    return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
+  end if;
+
   -- This endpoint is only for JajiGo-collected Shopping payments. Service
   -- payments are provider-collected and must never enter Shopping settlement.
   if pr.marketplace::text <> 'shopping'
@@ -76,11 +82,6 @@ begin
     );
 
     return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', pr.order_id);
-  end if;
-
-  -- Repeated webhook / browser verification is harmless.
-  if pr.status in ('success', 'refunded') then
-    return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
   end if;
 
   if pr.amount_kobo <> p_amount then
