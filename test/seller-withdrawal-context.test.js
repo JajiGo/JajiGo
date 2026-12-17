@@ -82,38 +82,11 @@ test('seller withdrawal requires an explicit business when owner has multiple sh
   assert.equal(db.calls.length, 0);
 });
 
-test('seller withdrawal sends the selected owned shop and verified bank code to the business RPC', async () => {
-  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
-  const previousFetch = global.fetch;
-  process.env.PAYSTACK_SECRET_KEY = 'sk_test_withdrawal_unit_test';
-  global.fetch = async url => ({
-    ok: true,
-    async json() {
-      if (String(url).includes('/bank/resolve?')) {
-        return { status: true, data: { account_number: '0123456789', account_name: 'Owner One' } };
-      }
-      return { status: true, data: [{ name: 'Test Bank', code: '044', type: 'nuban', active: true, is_deleted: false }] };
-    }
-  });
-  try {
-    const db = makeDb(shops);
-    const route = makeHarness(db).get('POST /api/wallet/seller-withdraw');
-    const res = response();
-    await route(request('shop-b'), res);
-    assert.equal(res.statusCode, 201);
-    assert.deepEqual(db.calls, [{
-      name: 'request_seller_withdrawal_for_business',
-      args: {
-        p_user: 'owner-1', p_business_id: 'shop-b', p_amount: 75000,
-        p_bank_name: 'Test Bank', p_bank_code: '044',
-        p_acct: '0123456789', p_acct_name: 'Owner One'
-      }
-    }]);
-  } finally {
-    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
-    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
-    global.fetch = previousFetch;
-  }
+test('seller withdrawal validates the selected shop but stays paused until transfers are ready', async () => {
+  const db = makeDb(shops);
+  const route = makeHarness(db).get('POST /api/wallet/seller-withdraw');
+  await assert.rejects(route(request('shop-b'), response()), error => error.status === 503);
+  assert.equal(db.calls.length, 0);
 });
 
 test('seller withdrawal rejects a business belonging to another owner', async () => {
