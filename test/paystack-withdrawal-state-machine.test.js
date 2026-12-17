@@ -60,6 +60,7 @@ test('manual admin payout completion remains blocked and in-flight rejection is 
 test('all payout state-changing RPCs are service-role only', () => {
   for (const fn of [
     'prepare_withdrawal_transfer(uuid,uuid,text,text,text)',
+    'set_withdrawal_transfer_state(uuid,uuid,text,text,text)',
     'record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)',
     'decide_withdrawal(uuid,uuid,text,text)'
   ]) {
