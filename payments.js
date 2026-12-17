@@ -335,7 +335,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Admin: withdrawals ----------
   app.get('/api/admin/withdrawals', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, bank_code, account_number, account_name, status, admin_note, created_at, paid_at, transfer_status, transfer_reference, transfer_code, wallet_accounts(business_id, businesses(name), profiles(full_name, phone)))'
+    const { data } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, bank_code, account_number, account_name, status, admin_note, created_at, paid_at, transfer_status, transfer_reference, transfer_code, wallet_accounts(business_id, businesses(name), profiles(full_name, phone))')
       .order('created_at', { ascending: false }).limit(100);
     res.json({ payouts_enabled: PAYOUTS_ENABLED, withdrawals: data || [] });
   }));
