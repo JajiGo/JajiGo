@@ -1,0 +1,255 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const payments = require('../payments');
+
+const baseWithdrawal = () => ({
+  id: '80000000-0000-4000-8000-000000000001',
+  amount_kobo: 25000,
+  bank_name: 'Test Bank',
+  bank_code: '044',
+  account_number: '0123456789',
+  account_name: 'Aisha Bello',
+  status: 'pending',
+  transfer_reference: null,
+  transfer_recipient_code: null,
+  transfer_code: null,
+  transfer_status: 'not_started',
+  funds_released_at: null
+});
+
+function makeHarness({ withdrawal = baseWithdrawal(), payoutsEnabled = true, rpcResult = null } = {}) {
+  const routes = new Map();
+  const rpcCalls = [];
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers.at(-1)); },
+    post(path, ...handlers) { routes.set('POST ' + path, handlers.at(-1)); },
+    put(path, ...handlers) { routes.set('PUT ' + path, handlers.at(-1)); },
+    patch(path, ...handlers) { routes.set('PATCH ' + path, handlers.at(-1)); }
+  };
+  const db = {
+    from(table) {
+      assert.equal(table, 'withdrawal_requests');
+      const builder = {
+        select() { return this; },
+        eq() { return this; },
+        async maybeSingle() { return { data: withdrawal, error: null }; }
+      };
+      return builder;
+    },
+    async rpc(name, args) {
+      rpcCalls.push({ name, args });
+      if (rpcResult) return rpcResult(name, args);
+      if (name === 'prepare_withdrawal_transfer') {
+        return { data: { status: 'prepared', transfer_status: 'pending' }, error: null };
+      }
+      if (name === 'set_withdrawal_transfer_state') {
+        return { data: { status: args.p_status }, error: null };
+      }
+      if (name === 'record_paystack_withdrawal_event') {
+        return { data: { status: 'success_verified' }, error: null };
+      }
+      return { data: null, error: null };
+    }
+  };
+  payments({
+    app, db, payoutsEnabled,
+    requireAuth: (_req, _res, next) => next(),
+    requireRole: role => { assert.equal(role, 'admin'); return (_req, _res, next) => next(); },
+    wrap: fn => fn,
+    validate: (schema, data) => schema.parse(data)
+  });
+  return { routes, rpcCalls, withdrawal };
+}
+
+function response() {
+  return {
+    statusCode: 200, body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+    sendStatus(code) { this.statusCode = code; return this; }
+  };
+}
+
+function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending', mismatch = false } = {}) {
+  const previousFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || 'GET', body: options.body || null });
+    const path = String(url).replace('https://api.paystack.co', '');
+    let data;
+    if (path.startsWith('/bank?')) {
+      data = [{ name: 'Test Bank', code: '044', type: 'nuban', active: true, is_deleted: false }];
+    } else if (path.startsWith('/bank/resolve?')) {
+      data = { account_number: '0123456789', account_name: 'Aisha Bello' };
+    } else if (path === '/transferrecipient') {
+      data = {
+        recipient_code: 'RCP_test_123',
+        details: { account_number: '0123456789', bank_code: '044' }
+      };
+    } else if (path === '/transfer') {
+      data = {
+        reference: 'jajigo_wd_0123456789abcdef01234567',
+        status: transferStatus,
+        amount: 25000,
+        currency: 'NGN',
+        transfer_code: 'TRF_test_123'
+      };
+    } else if (path === '/transfer/finalize_transfer') {
+      data = {
+        reference: 'jajigo_wd_0123456789abcdef01234567',
+        status: 'success',
+        amount: 25000,
+        currency: 'NGN',
+        transfer_code: 'TRF_test_123'
+      };
+    } else if (path.startsWith('/transfer/verify/')) {
+      data = {
+        reference: 'jajigo_wd_0123456789abcdef01234567',
+        status: mismatch ? 'success' : verifiedStatus,
+        amount: mismatch ? 24999 : 25000,
+        currency: 'NGN',
+        transfer_code: 'TRF_test_123',
+        recipient: {
+          recipient_code: 'RCP_test_123',
+          details: { account_number: '0123456789', bank_code: '044' }
+        }
+      };
+    } else {
+      throw new Error('Unexpected Paystack request: ' + path);
+    }
+    return { ok: true, async json() { return { status: true, data }; } };
+  };
+  return { calls, restore() { global.fetch = previousFetch; } };
+}
+
+const adminRequest = (id, body = {}) => ({
+  user: { id: 'admin-1' }, params: { id }, body
+});
+
+test('admin transfer initiation creates one recipient, persists one reference, and records OTP state', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ transferStatus: 'otp' });
+  try {
+    const h = makeHarness();
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer');
+    const res = response();
+    await route(adminRequest(h.withdrawal.id), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.status, 'otp');
+    assert.equal(res.body.otp_required, true);
+    assert.equal(mock.calls.filter(x => x.url.endsWith('/transferrecipient')).length, 1);
+    assert.equal(mock.calls.filter(x => x.url.endsWith('/transfer')).length, 1);
+    assert.equal(h.rpcCalls[0].name, 'prepare_withdrawal_transfer');
+    assert.equal(h.rpcCalls[0].args.p_reference, 'jajigo_wd_0123456789abcdef01234567');
+    assert.ok(h.rpcCalls.some(x => x.name === 'set_withdrawal_transfer_state' && x.args.p_status === 'otp'));
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('admin initiation is idempotent when the same pending reference is already on Paystack', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ verifiedStatus: 'pending' });
+  try {
+    const withdrawal = {
+      ...baseWithdrawal(),
+      transfer_reference: 'jajigo_wd_0123456789abcdef01234567',
+      transfer_recipient_code: 'RCP_test_123',
+      transfer_status: 'pending'
+    };
+    const h = makeHarness({ withdrawal });
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer');
+    const res = response();
+    await route(adminRequest(withdrawal.id), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.status, 'non_final');
+    assert.equal(mock.calls.some(x => x.url.endsWith('/transfer')), false);
+    assert.equal(mock.calls.some(x => x.url.includes('/transfer/verify/')), true);
+    assert.equal(h.rpcCalls.filter(x => x.name === 'record_paystack_withdrawal_event').length, 1);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('admin OTP finalization verifies the completed transfer before recording success', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ verifiedStatus: 'success' });
+  try {
+    const withdrawal = {
+      ...baseWithdrawal(),
+      transfer_reference: 'jajigo_wd_0123456789abcdef01234567',
+      transfer_recipient_code: 'RCP_test_123',
+      transfer_code: 'TRF_test_123',
+      transfer_status: 'otp'
+    };
+    const h = makeHarness({ withdrawal });
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/finalize-transfer');
+    const res = response();
+    await route(adminRequest(withdrawal.id, { otp: '123456' }), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.status, 'success_verified');
+    assert.equal(mock.calls.some(x => x.url.endsWith('/transfer/finalize_transfer')), true);
+    assert.equal(mock.calls.some(x => x.url.includes('/transfer/verify/')), true);
+    assert.equal(h.rpcCalls.filter(x => x.name === 'record_paystack_withdrawal_event').length, 1);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('admin reconciliation refuses a verified amount mismatch without changing payout state', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ mismatch: true, verifiedStatus: 'success' });
+  try {
+    const withdrawal = {
+      ...baseWithdrawal(),
+      transfer_reference: 'jajigo_wd_0123456789abcdef01234567',
+      transfer_recipient_code: 'RCP_test_123',
+      transfer_status: 'pending'
+    };
+    const h = makeHarness({ withdrawal });
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/reconcile-transfer');
+    await assert.rejects(route(adminRequest(withdrawal.id), response()), error => error.status === 409);
+    assert.equal(h.rpcCalls.filter(x => x.name === 'record_paystack_withdrawal_event').length, 1);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('admin transfer initiation stays disabled by default and never contacts Paystack', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const previousFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => { calls += 1; throw new Error('must not call Paystack'); };
+  try {
+    const h = makeHarness({ payoutsEnabled: false });
+    await assert.rejects(
+      h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer')(adminRequest(h.withdrawal.id), response()),
+      error => error.status === 503
+    );
+    assert.equal(calls, 0);
+    assert.equal(h.rpcCalls.length, 0);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
