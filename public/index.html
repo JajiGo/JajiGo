@@ -702,6 +702,9 @@ wdsend:async()=>{await api('/wallet/withdraw',{method:'POST',body:{amount_kobo:M
 swopen:()=>{const f=document.getElementById('wdform');f.style.display='block';f.scrollIntoView({behavior:'smooth'})},
 swsend:async()=>{await api('/wallet/seller-withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_code:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
 
+wdstart:async id=>{const r=await api('/admin/withdrawals/'+id+'/initiate-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdfinalize:async id=>{const field=document.getElementById('wdotp-'+id),otp=field?field.value.trim():'';if(!/^\d{4,8}$/.test(otp))return toast('Enter the Paystack OTP');const r=await api('/admin/withdrawals/'+id+'/finalize-transfer',{method:'POST',body:{otp}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdreconcile:async id=>{const r=await api('/admin/withdrawals/'+id+'/reconcile-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
 wdrej:async id=>{const n=prompt('Reason for rejecting (the money returns to their wallet)');if(!n)return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'reject',note:n}});route()}
 });
 
