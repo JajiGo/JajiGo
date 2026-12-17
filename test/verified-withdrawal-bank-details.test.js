@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const payments = fs.readFileSync(path.join(__dirname, '..', 'payments.js'), 'utf8');
 
 const migration = fs.readFileSync(
   path.join(__dirname, '..', 'migrations', '20261217_verified_withdrawal_bank_details.sql'),
@@ -34,3 +35,14 @@ test('seller withdrawal RPC is service-role only', () => {
   assert.match(migration, /grant execute on function public\.request_seller_withdrawal_for_business/);
   assert.match(migration, /to service_role/);
 });
+test('new customer and seller withdrawal requests store verified bank codes', () => {
+  assert.ok(payments.includes("p_bank_code: bank.code"));
+  assert.ok(payments.includes("const resolvedName = await resolveBankAccount(b.account_number, bank.code)"));
+  assert.ok(payments.includes("p_acct_name: resolvedName"));
+});
+
+test('withdrawal requests stay disabled until the full Paystack transfer lifecycle is ready', () => {
+  assert.ok(payments.includes('const PAYOUTS_ENABLED = false'));
+  assert.ok((payments.match(/if \(!PAYOUTS_ENABLED\)/g) || []).length >= 2);
+});
+
