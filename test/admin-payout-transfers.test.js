@@ -102,8 +102,9 @@ function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending
       if (initiationError || initiationServerError) {
         return { ok: false, status: initiationServerError ? 500 : 400, async json() { return { status: false, message: initiationError || 'Temporary Paystack error' }; } };
       }
+      const payload = JSON.parse(options.body || '{}');
       data = {
-        reference: 'jajigo_wd_0123456789abcdef01234567',
+        reference: payload.reference,
         status: transferStatus,
         amount: 25000,
         currency: 'NGN',
@@ -122,7 +123,7 @@ function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending
         return { ok: false, status: 404, async json() { return { status: false, message: 'Transfer not found' }; } };
       }
       data = {
-        reference: 'jajigo_wd_0123456789abcdef01234567',
+        reference: decodeURIComponent(path.split('/').pop()),
         status: mismatch ? 'success' : verifiedStatus,
         amount: mismatch ? 24999 : 25000,
         currency: 'NGN',
@@ -160,7 +161,8 @@ test('admin transfer initiation creates one recipient, persists one reference, a
     assert.equal(mock.calls.filter(x => x.url.endsWith('/transferrecipient')).length, 1);
     assert.equal(mock.calls.filter(x => x.url.endsWith('/transfer')).length, 1);
     assert.equal(h.rpcCalls[0].name, 'prepare_withdrawal_transfer');
-    assert.equal(h.rpcCalls[0].args.p_reference, 'jajigo_wd_0123456789abcdef01234567');
+    assert.match(res.body.reference, /^jajigo_wd_[a-f0-9]{24}$/);
+    assert.equal(h.rpcCalls[0].args.p_reference, res.body.reference);
     assert.ok(h.rpcCalls.some(x => x.name === 'set_withdrawal_transfer_state' && x.args.p_status === 'otp'));
   } finally {
     mock.restore();
