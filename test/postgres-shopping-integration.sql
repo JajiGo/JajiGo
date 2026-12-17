@@ -371,11 +371,8 @@ begin
 end
 $withdrawal_reject_retry$;
 
-\echo 'POSTGRES SHOPPING MIGRATION INTEGRATION TESTS PASSED'
-
-
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
-\\i migrations/20261217_paystack_withdrawal_state_machine.sql
+\i migrations/20261217_paystack_withdrawal_state_machine.sql
 
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000004',
@@ -561,3 +558,4 @@ begin
   end if;
 end
 $mismatch_event$;
+\echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
