@@ -45,4 +45,10 @@ test('withdrawal requests stay disabled until the full Paystack transfer lifecyc
   assert.ok(payments.includes('const PAYOUTS_ENABLED = false'));
   assert.ok((payments.match(/if \(!PAYOUTS_ENABLED\)/g) || []).length >= 2);
 });
+test('withdrawal buttons are hidden in the customer and seller wallet UI', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(!html.includes('data-a="wdopen"'));
+  assert.ok(!html.includes('data-a="swopen"'));
+  assert.ok(html.includes('Bank withdrawals are temporarily paused'));
+});
 
