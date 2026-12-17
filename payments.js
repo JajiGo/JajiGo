@@ -188,6 +188,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (error) {
       if (/already_decided/.test(error.message)) throw fail(409, 'This withdrawal was already decided.');
       if (/payout_transfer_required/.test(error.message)) throw fail(409, 'A verified Paystack transfer is required before a withdrawal can be marked paid.');
+      if (/transfer_in_progress/.test(error.message)) throw fail(409, 'This withdrawal cannot be rejected while its Paystack transfer is in progress.');
       throw fail(400, 'Could not update the withdrawal');
     }
     res.json({ ok: true });
