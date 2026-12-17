@@ -540,6 +540,11 @@ begin
     5001,'NGN','RCP_test_mismatch','0123456789','044','TRF_test_mismatch',null
   );
   if result->>'status' <> 'verification_mismatch' then raise exception 'amount mismatch was not rejected: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('2',64),'transfer.success','jajigo_wd_mismatch_000004','success',
+    null,'NGN','RCP_test_mismatch','0123456789','044','TRF_test_mismatch',null
+  );
+  if result->>'status' <> 'verification_mismatch' then raise exception 'null amount was not rejected: %',result; end if;
   begin
     perform public.decide_withdrawal(
       '80000000-0000-0000-0000-000000000004',
@@ -605,5 +610,49 @@ begin
   end if;
 end
 $unknown_event$;
+
+
+
+-- A manual rejection of a transfer that was never prepared refunds once and records the release.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000006',
+  '50000000-0000-0000-0000-000000000004',
+  4000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=63000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $manual_reject$
+declare result jsonb;
+begin
+  result := public.decide_withdrawal(
+    '80000000-0000-0000-0000-000000000006',
+    '10000000-0000-0000-0000-000000000001',
+    'reject','Beneficiary details need correction'
+  );
+  if result->>'status' <> 'reject' then raise exception 'manual rejection failed: %',result; end if;
+  if (select funds_released_at from withdrawal_requests where id='80000000-0000-0000-0000-000000000006') is null then
+    raise exception 'manual rejection did not record funds release';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'manual rejection did not restore the reserved amount';
+  end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000006',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Duplicate rejection'
+    );
+    raise exception 'second manual rejection should fail';
+  exception when others then
+    if sqlerrm <> 'already_decided' then raise; end if;
+  end;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 3 then
+    raise exception 'manual rejection retry duplicated the wallet refund';
+  end if;
+end
+$manual_reject$;
 
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
