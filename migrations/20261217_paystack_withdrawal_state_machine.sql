@@ -62,7 +62,7 @@ declare
   wr public.withdrawal_requests;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
-  if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}
+  if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}$' then raise exception 'invalid_transfer_reference'; end if;
   if nullif(btrim(p_recipient_code), '') is null then raise exception 'recipient_required'; end if;
 
   select * into wr
@@ -143,7 +143,7 @@ declare
   final_status text := lower(coalesce(p_transfer_status,''));
   released boolean := false;
 begin
-  if p_event_key is null or p_event_key !~ '^[a-f0-9]{64}
+  if p_event_key is null or p_event_key !~ '^[a-f0-9]{64}$' then raise exception 'invalid_event_key'; end if;
   if nullif(btrim(p_transfer_reference),'') is null then raise exception 'transfer_reference_required'; end if;
 
   insert into public.paystack_withdrawal_events(
