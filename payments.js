@@ -436,8 +436,12 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       method: 'POST',
       body: JSON.stringify({ transfer_code: withdrawal.transfer_code, otp: b.otp })
     });
-    if (finalized.reference !== withdrawal.transfer_reference) {
-      throw fail(409, 'Paystack returned a mismatched transfer reference. Reconcile this withdrawal.');
+    if (finalized.reference !== withdrawal.transfer_reference ||
+        Number(finalized.amount) !== Number(withdrawal.amount_kobo) ||
+        String(finalized.currency || '').toUpperCase() !== 'NGN' ||
+        (finalized.transfer_code && finalized.transfer_code !== withdrawal.transfer_code)) {
+      await saveNonFinalTransferState(withdrawal, req.user.id, 'unknown', finalized.transfer_code || withdrawal.transfer_code);
+      throw fail(409, 'Paystack finalization response did not match the withdrawal. It has been frozen for reconciliation.');
     }
     const status = normalizeTransferStatus(finalized.status);
     if (['pending','otp','received','unknown'].includes(status)) {
