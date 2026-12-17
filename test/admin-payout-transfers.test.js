@@ -88,7 +88,14 @@ function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending
       data = { account_number: '0123456789', account_name: 'Aisha Bello' };
     } else if (path === '/transferrecipient') {
       data = {
-        recipient_code: 'RCP_test_123',
+        recipient_code: 'RCP_test_123', type: 'nuban', currency: 'NGN',
+        name: 'Aisha Bello', active: true, is_deleted: false,
+        details: { account_number: '0123456789', bank_code: '044' }
+      };
+    } else if (path === '/transferrecipient/RCP_test_123') {
+      data = {
+        recipient_code: 'RCP_test_123', type: 'nuban', currency: 'NGN',
+        name: 'Aisha Bello', active: true, is_deleted: false,
         details: { account_number: '0123456789', bank_code: '044' }
       };
     } else if (path === '/transfer') {
