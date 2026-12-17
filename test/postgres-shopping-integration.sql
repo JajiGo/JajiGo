@@ -372,3 +372,192 @@ end
 $withdrawal_reject_retry$;
 
 \echo 'POSTGRES SHOPPING MIGRATION INTEGRATION TESTS PASSED'
+
+
+-- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
+\\i migrations/20261217_paystack_withdrawal_state_machine.sql
+
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000004',
+        '10000000-0000-0000-0000-000000000001',null,0,100000);
+
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000004',
+  25000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=75000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $prepare_success$
+declare result jsonb;
+begin
+  result := public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','RCP_test_success',null
+  );
+  if result->>'status' <> 'prepared' then raise exception 'first transfer preparation failed: %',result; end if;
+  result := public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','RCP_test_success',null
+  );
+  if result->>'status' <> 'already_prepared' then raise exception 'same transfer preparation was not idempotent: %',result; end if;
+end
+$prepare_success$;
+
+do $success_event$
+declare result jsonb;
+begin
+  result := public.record_paystack_withdrawal_event(
+    repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
+    25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
+  );
+  if result->>'status' <> 'success_verified' then raise exception 'verified success failed: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
+    25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
+  );
+  if result->>'status' <> 'duplicate_event' then raise exception 'duplicate event was not ignored: %',result; end if;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'paid' then
+    raise exception 'verified success did not mark withdrawal paid';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'success' then
+    raise exception 'verified transfer status was not saved';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'successful payout unexpectedly changed wallet balance';
+  end if;
+  if exists(select 1 from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') then
+    raise exception 'successful payout wrote a refund adjustment';
+  end if;
+end
+$success_event$;
+
+-- A verified failure returns a reservation once, even if another final event arrives.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000002',
+  '50000000-0000-0000-0000-000000000004',
+  30000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=45000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $failure_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000002',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_failure_000002','RCP_test_failure',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('b',64),'transfer.failed','jajigo_wd_failure_000002','failed',
+    30000,'NGN','RCP_test_failure','0123456789','044','TRF_test_failure','Bank rejected transfer'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'verified failure did not release funds: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('c',64),'transfer.failed','jajigo_wd_failure_000002','failed',
+    30000,'NGN','RCP_test_failure','0123456789','044','TRF_test_failure','Repeated failure'
+  );
+  if result->>'status' <> 'already_released' then raise exception 'second failure event released funds again: %',result; end if;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'rejected' then
+    raise exception 'failed transfer did not reject withdrawal';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'failed transfer did not restore exact reserved amount';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 1 then
+    raise exception 'failed transfer did not write exactly one refund ledger row';
+  end if;
+end
+$failure_event$;
+
+-- A transfer reversal after verified success restores funds exactly once.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000003',
+  '50000000-0000-0000-0000-000000000004',
+  10000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $reversal_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_reverse_000003','RCP_test_reverse',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('d',64),'transfer.success','jajigo_wd_reverse_000003','success',
+    10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse',null
+  );
+  if result->>'status' <> 'success_verified' then raise exception 'reversal setup success failed: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('e',64),'transfer.reversed','jajigo_wd_reverse_000003','reversed',
+    10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse','Transfer reversed'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'verified reversal did not restore funds: %',result; end if;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000003') <> 'rejected' then
+    raise exception 'reversed transfer did not move withdrawal out of paid state';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'reversal did not restore reserved funds';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 2 then
+    raise exception 'reversal did not add exactly one refund ledger row';
+  end if;
+end
+$reversal_event$;
+
+-- A mismatched amount and an in-flight manual rejection both fail closed.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000004',
+  '50000000-0000-0000-0000-000000000004',
+  5000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=70000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $mismatch_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000004',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_mismatch_000004','RCP_test_mismatch',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('f',64),'transfer.success','jajigo_wd_mismatch_000004','success',
+    5001,'NGN','RCP_test_mismatch','0123456789','044','TRF_test_mismatch',null
+  );
+  if result->>'status' <> 'verification_mismatch' then raise exception 'amount mismatch was not rejected: %',result; end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000004',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Manual review'
+    );
+    raise exception 'manual rejection should be blocked while transfer is pending';
+  exception when others then
+    if sqlerrm <> 'transfer_in_progress' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000004') <> 'pending' then
+    raise exception 'blocked manual rejection changed withdrawal state';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 70000 then
+    raise exception 'mismatched transfer changed reserved wallet balance';
+  end if;
+end
+$mismatch_event$;
