@@ -1,0 +1,58 @@
+# JajiGo Paystack payout implementation checklist
+
+This is the release gate for automated bank withdrawals. A successful HTTP response from Paystack is not, by itself, proof that a beneficiary has been credited.
+
+## Current state
+
+- Admin manual "paid" action is disabled in both the API and admin UI.
+- Withdrawal requests reserve wallet funds when created.
+- Production transfer-recipient creation, transfer initiation, OTP finalization, and transfer webhook settlement are not connected.
+- payout-transfers.js contains pure signature, status, and recipient-matching checks. It is a tested building block, not an active payout endpoint.
+- Do not apply a future payout migration to a live database until the full flow and reconciliation are reviewed.
+
+## Required provider setup
+
+Before enabling transfers, confirm:
+
+1. JajiGo's Paystack business profile is eligible for Transfers. Paystack documents eligibility restrictions for starter businesses.
+2. Transfers are enabled for the correct live integration and its balance can cover the transfer amount plus fees.
+3. Bank list and account-resolution endpoints return the selected Nigerian bank and beneficiary's registered account name.
+4. An HTTPS webhook endpoint is configured for the same environment. Test and live webhook settings are separate.
+5. The current webhook signing secret is stored as a Render secret, never in browser code or Git. Prefer timestamped Paystack-Signature verification when available; retain legacy x-paystack-signature verification only while required.
+
+## Required withdrawal lifecycle
+
+1. **Request** — reserve wallet funds in one database transaction. Store bank code, bank name, account number, account name, and a masked display value. Never accept a client-supplied Paystack recipient code.
+2. **Validate beneficiary** — the server calls Paystack account resolution using bank code and account number. Require the resolved account name to match the beneficiary confirmation step. Do not create a transfer recipient from unverified details.
+3. **Create or reuse recipient** — the server creates a NUBAN transfer recipient and persists the returned recipient code. Retries reuse the stored code; never silently create a different beneficiary.
+4. **Prepare transfer** — an admin-only, audited action atomically claims the pending withdrawal and creates one unique reference (16–50 characters; lowercase letters, digits, hyphen, underscore). Persist it before the network call.
+5. **Initiate** — send NGN amount in kobo, source balance, saved recipient code, and persisted reference. If the network times out, query the same reference and retry only with that same reference. Never generate a new reference for an uncertain attempt.
+6. **OTP** — if Paystack returns otp, keep the withdrawal awaiting approval. An authorized admin submits the OTP to Paystack's finalize endpoint. Never store OTP values or log them.
+7. **Verify** — process signed transfer.success, transfer.failed, and transfer.reversed webhooks idempotently. For a success event, verify the transfer with Paystack before updating the database.
+8. **Settle** — mark a withdrawal paid only if the verified provider object has status success and exactly matches the stored reference, amount in kobo, NGN currency, recipient code, bank code, and account number. A 200 response from initiate/finalize is not proof of final payment.
+9. **Failure or reversal** — release reserved wallet funds only after a verified conclusive failure/reversal and an atomic one-time database transition. Pending, otp, received, or unknown states must never release funds or permit a new reference.
+10. **Reconcile** — scheduled/admin reconciliation checks non-conclusive transfers and compares Paystack's final state with JajiGo's transfer ledger. Never infer payment from a local admin note.
+
+## Status handling
+
+| Paystack status | Conclusive | JajiGo action |
+|---|---:|---|
+| pending | No | Keep funds reserved; await webhook/reconciliation |
+| otp | No | Await authorized OTP finalization |
+| received | No | Keep reserved; await provider decision |
+| success | Yes | Verify exact reference, amount, currency, and beneficiary, then mark paid |
+| failed | Yes | Verify, then atomically release reserved funds once |
+| reversed | Yes | Verify, then atomically release reserved funds once |
+| abandoned | Yes | Verify, then atomically release reserved funds once |
+| blocked | Yes | Verify, then atomically release reserved funds once |
+| rejected | Yes | Verify, then atomically release reserved funds once |
+| Unknown | No | Freeze for manual reconciliation; no retry with a new reference |
+
+## Security and operational gates
+
+- Paystack secret keys and webhook signing secrets are server-only Render secrets.
+- Webhook signatures are checked against exact raw request bytes with constant-time comparison. Timestamped signatures must be within the allowed clock-skew window.
+- Webhook events are deduplicated by provider transfer identity/reference and event type.
+- Only service-role database functions mutate transfer state. Admin identity and every state transition are written to the financial audit log.
+- No account number, OTP, secret, or full webhook payload containing bank details is written to application logs.
+- Test mode is exercised end-to-end before live mode. Live transfer enablement requires a separately approved release.
