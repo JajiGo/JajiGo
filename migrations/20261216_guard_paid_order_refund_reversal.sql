@@ -33,6 +33,23 @@ begin
 
       if found then
         pid := cr.payment_id;
+
+        -- Do not create a customer wallet credit when the provider collected
+        -- the original payment; that money must be refunded by the provider.
+        if cr.mode::text <> 'jajigo_collects' then
+          raise exception using
+            message = 'REFUND_REVERSAL_FAILED: provider-collected payment requires provider refund confirmation; cancellation was rolled back',
+            errcode = 'P0001';
+        end if;
+
+        -- Settled seller earnings have already left the pending balance.
+        -- Never refund the customer until a separate, verified clawback has
+        -- reversed the seller's available balance.
+        if cr.settled then
+          raise exception using
+            message = 'REFUND_REVERSAL_FAILED: seller earnings are already settled; verified clawback is required before cancellation',
+            errcode = 'P0001';
+        end if;
         if cr.mode = 'jajigo_collects' and not cr.settled then
           select id into sw
           from wallet_accounts
