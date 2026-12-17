@@ -20,12 +20,19 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!r.ok || !j.status) throw fail(502, j.message || 'Paystack could not be reached');
     return j.data;
   }
+  let transferBanksCache = null;
+  let transferBanksCachedAt = 0;
   async function listTransferBanks() {
+    if (transferBanksCache && Date.now() - transferBanksCachedAt < 15 * 60 * 1000) {
+      return transferBanksCache;
+    }
     const data = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=100');
-    return (Array.isArray(data) ? data : [])
+    transferBanksCache = (Array.isArray(data) ? data : [])
       .filter(bank => bank && bank.code && bank.name && bank.type === 'nuban' && bank.active !== false && bank.is_deleted !== true)
       .map(bank => ({ code: String(bank.code), name: String(bank.name) }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    transferBanksCachedAt = Date.now();
+    return transferBanksCache;
   }
   async function getTransferBank(code) {
     const bank = (await listTransferBanks()).find(item => item.code === String(code));
