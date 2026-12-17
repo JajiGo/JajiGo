@@ -95,3 +95,11 @@ test('migration keeps withdrawal decision atomic and prevents duplicate wallet r
   assert.ok(migration.includes('grant execute on function public.decide_withdrawal'));
   assert.ok(migration.includes('to service_role'));
 });
+
+
+test('admin UI does not offer manual payout completion while transfer integration is unavailable', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(html.includes('Payouts paused until verified Paystack transfers are connected.'));
+  assert.ok(!html.includes('data-a="wdpay"'));
+  assert.ok(!html.includes('wdpay:async'));
+});
