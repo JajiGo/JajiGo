@@ -24,6 +24,11 @@ test('withdrawal row is locked and pending state checked before decision', () =>
   assert.match(migration, /wr\.status <> 'pending'/);
 });
 
+test('manual paid decisions require a verified payout transfer', () => {
+  assert.match(migration, /raise exception 'payout_transfer_required'/);
+  assert.doesNotMatch(migration, /set status = 'paid'/);
+});
+
 test('rejected withdrawal restores wallet and writes one ledger entry in same transaction', () => {
   assert.match(migration, /set available_kobo = available_kobo \+ wr\.amount_kobo/);
   assert.match(migration, /insert into wallet_transactions/);
