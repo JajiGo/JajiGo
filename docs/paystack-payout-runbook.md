@@ -6,9 +6,11 @@ This is the release gate for automated bank withdrawals. A successful HTTP respo
 
 - Admin manual "paid" action is disabled in both the API and admin UI.
 - Withdrawal requests reserve wallet funds when created.
-- Production transfer-recipient creation, transfer initiation, OTP finalization, and transfer webhook settlement are not connected.
-- payout-transfers.js contains pure signature, status, and recipient-matching checks. It is a tested building block, not an active payout endpoint.
-- Do not apply a future payout migration to a live database until the full flow and reconciliation are reviewed.
+- The PR branch contains an additive transfer-state migration, service-role-only preparation/settlement RPCs, and a transfer webhook handler that verifies each event against Paystack's transfer-verification endpoint before calling the database.
+- The database state machine checks the exact reference, amount, NGN currency, recipient code, account number, and bank code; it deduplicates raw webhook bodies and releases reserved funds once on verified failure or reversal.
+- Production transfer-recipient creation, beneficiary account resolution, transfer initiation, OTP finalization, and scheduled reconciliation are still not connected.
+- The migration has not been applied to the connected Supabase project. The webhook handler will fail closed if the RPC is unavailable; no payout can be initiated by the current admin UI.
+- Do not deploy or apply the migration until the remaining lifecycle, provider eligibility, test-mode flow, and reconciliation are reviewed.
 
 ## Required provider setup
 
@@ -51,8 +53,8 @@ Before enabling transfers, confirm:
 ## Security and operational gates
 
 - Paystack secret keys and webhook signing secrets are server-only Render secrets.
-- Webhook signatures are checked against exact raw request bytes with constant-time comparison. Timestamped signatures must be within the allowed clock-skew window.
-- Webhook events are deduplicated by provider transfer identity/reference and event type.
+- Webhook signatures are checked against exact raw request bytes with constant-time comparison. The current timestamped Paystack-Signature format is supported with a five-minute clock-skew window, alongside legacy x-paystack-signature compatibility.
+- The current branch deduplicates webhook deliveries by SHA-256 of the exact raw request body; the database also locks the withdrawal row before applying a state transition.
 - Only service-role database functions mutate transfer state. Admin identity and every state transition are written to the financial audit log.
 - No account number, OTP, secret, or full webhook payload containing bank details is written to application logs.
 - Test mode is exercised end-to-end before live mode. Live transfer enablement requires a separately approved release.
