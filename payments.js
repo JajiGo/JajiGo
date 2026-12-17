@@ -50,6 +50,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     return accountName;
   }
   const normalizeAccountName = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-NG');
+  // Keep new withdrawal requests closed until recipient creation, OTP finalization,
+  // reconciliation, and verified transfer initiation are all implemented.
+  const PAYOUTS_ENABLED = false;
 
   async function paymentMode() {
     const { data } = await db.from('platform_settings').select('value').eq('key', 'payment_mode_shopping').maybeSingle();
@@ -181,6 +184,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       withdrawals: wd.map((x) => ({ ...x, account_number: '••••' + String(x.account_number).slice(-4) })) });
   }));
   app.post('/api/wallet/withdraw', requireAuth, limiter, wrap(async (req, res) => {
+    if (!PAYOUTS_ENABLED) throw fail(503, 'Withdrawals are temporarily paused until verified Paystack transfers are fully enabled.');
     const b = validate(z.object({
       amount_kobo: z.number().int().positive(),
       bank_code: z.string().trim().min(1).max(20),
@@ -220,6 +224,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!shops || !shops.length) throw fail(403, 'Register an approved Shopping business first.');
     if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose earnings you want to withdraw.');
     const shopId = shops[0].id;
+    if (!PAYOUTS_ENABLED) throw fail(503, 'Withdrawals are temporarily paused until verified Paystack transfers are fully enabled.');
     const bank = await getTransferBank(b.bank_code);
     const resolvedName = await resolveBankAccount(b.account_number, bank.code);
     if (normalizeAccountName(resolvedName) !== normalizeAccountName(b.account_name)) {
