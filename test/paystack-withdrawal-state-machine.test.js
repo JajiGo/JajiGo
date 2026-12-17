@@ -34,6 +34,7 @@ test('transfer confirmation requires exact reference, amount, NGN, recipient, ac
 });
 
 test('webhook events are idempotent and unknown/non-final statuses do not release funds', () => {
+  assert.ok(migration.includes('revoke all on table public.paystack_withdrawal_events from public,anon,authenticated,service_role'));
   assert.match(migration, /event_key text primary key/);
   assert.match(migration, /on conflict\(event_key\) do nothing/);
   assert.match(migration, /return jsonb_build_object\('status','duplicate_event'\)/);
