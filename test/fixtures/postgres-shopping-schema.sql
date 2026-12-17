@@ -152,6 +152,30 @@ create table public.financial_audit_log (
   entity_id text not null,
   details jsonb
 );
+alter table public.financial_audit_log add column actor_id uuid;
+
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  title text not null,
+  body text not null,
+  kind text not null,
+  created_at timestamptz not null default now()
+);
+
+create table public.withdrawal_requests (
+  id uuid primary key default gen_random_uuid(),
+  wallet_id uuid not null references public.wallet_accounts(id),
+  amount_kobo bigint not null,
+  bank_name text not null default 'Test Bank',
+  account_number text not null default '0000000000',
+  account_name text not null default 'Test Account',
+  status text not null default 'pending',
+  admin_note text,
+  created_at timestamptz not null default now(),
+  paid_at timestamptz
+);
+
 
 create or replace function public.customer_wallet_id(p_customer_id uuid)
 returns uuid language sql stable as $$
