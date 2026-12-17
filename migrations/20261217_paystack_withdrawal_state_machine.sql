@@ -158,8 +158,6 @@ begin
   if wr.transfer_status='unknown' and p_status<>'unknown' then
     raise exception 'transfer_requires_reconciliation';
   end if;
-  if wr.transfer_status='otp' and p_status='pending' then raise exception 'transfer_state_regression'; end if;
-  if wr.transfer_status='received' and p_status in ('pending','otp') then raise exception 'transfer_state_regression'; end if;
 
   update public.withdrawal_requests
   set transfer_status=p_status,
