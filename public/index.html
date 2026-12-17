@@ -701,7 +701,7 @@ wdopen:()=>{const f=document.getElementById('wdform');f.style.display='block';f.
 wdsend:async()=>{await api('/wallet/withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_name:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
 swopen:()=>{const f=document.getElementById('wdform');f.style.display='block';f.scrollIntoView({behavior:'smooth'})},
 swsend:async()=>{await api('/wallet/seller-withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_name:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
-wdpay:async id=>{if(!confirm('Tap OK only AFTER you have sent this money to their bank account.'))return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'paid'}});route()},
+
 wdrej:async id=>{const n=prompt('Reason for rejecting (the money returns to their wallet)');if(!n)return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'reject',note:n}});route()}
 });
 
