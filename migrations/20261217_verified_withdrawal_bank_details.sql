@@ -4,6 +4,16 @@
 
 begin;
 
+-- Remove the legacy owner-only RPC from every API role. It selects a shop
+-- ambiguously and cannot persist the verified bank code.
+do $legacy_rpc$
+begin
+  if to_regprocedure('public.request_seller_withdrawal(uuid,bigint,text,text,text)') is not null then
+    execute 'revoke all on function public.request_seller_withdrawal(uuid,bigint,text,text,text) from public,anon,authenticated,service_role';
+  end if;
+end
+$legacy_rpc$;
+
 drop function if exists public.request_seller_withdrawal_for_business(
   uuid,uuid,bigint,text,text,text
 );
