@@ -691,8 +691,33 @@ return `<h2 class="sec" style="margin-top:2px">💰 JajiGo Wallet</h2>
 <div id="wdform" class="card" style="display:none"><h2 class="sec" style="margin-top:0">🏦 Withdraw to my bank</h2>${fv('wda','Amount (naira)',d.available_kobo/100,'number')}<div class="field"><label>Bank</label><select id="wdb"><option value="">Choose your bank</option>${banks.map(b=>`<option value="${esc(b.code)}">${esc(b.name)}</option>`).join('')}</select></div>${fv('wdn','Account number (10 digits)','','tel')}${fv('wdm','Verified account name','')}<button class="btn sec" data-a="wdverify">Verify bank account</button><button class="btn" data-a="wdsend">Request withdrawal</button><div class="mut" style="margin-top:8px">The amount is reserved when you request a withdrawal. Bank payouts are temporarily paused while verified Paystack transfers are being connected. Rejected requests return the amount to your wallet.</div></div>
 ${d.withdrawals.length?'<h2 class="sec">Withdrawals</h2>'+d.withdrawals.map(w=>`<div class="card row"><div class="g1"><b>${naira(w.amount_kobo)}</b><div class="mut">${esc(w.bank_name)} ${esc(w.account_number)} · ${new Date(w.created_at).toLocaleDateString()}</div>${w.admin_note?`<div class="mut">${esc(w.admin_note)}</div>`:''}</div>${pill(w.status)}</div>`).join(''):''}
 <h2 class="sec">History</h2>`+(d.transactions.length?d.transactions.map(t=>`<div class="card row"><div class="g1"><b>${esc(KL[t.kind]||t.kind)}</b><div class="mut">${esc(t.note||'')} · ${new Date(t.created_at).toLocaleDateString()}</div></div><b style="color:${t.amount_kobo<0?'var(--o)':'var(--g)'}">${t.amount_kobo<0?'-':'+'}${naira(Math.abs(t.amount_kobo))}</b></div>`).join(''):empty('💰','No wallet activity yet'))},
-adminwd:async()=>{const d=await api('/admin/withdrawals');const l=d.withdrawals.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
-return \`<h2 class="sec" style="margin-top:2px">🏦 Withdrawals</h2>\`+(l.map(w=>{const u=(w.wallet_accounts&&w.wallet_accounts.profiles)||{},shop=w.wallet_accounts&&w.wallet_accounts.businesses,ts=w.transfer_status||'not_started',inFlight=['pending','otp','received','unknown'].includes(ts);return \`<div class="card"><div class="row"><b>\${naira(w.amount_kobo)}</b>\${pill(w.status)}</div><div>\${shop?'🏪 '+esc(shop.name)+' · ':''}\${esc(u.full_name||'')} · \${esc(u.phone||'')}</div><div class="mut">\${esc(w.bank_name)} · \${esc(w.account_number)} · \${esc(w.account_name)}</div><div class="mut">Bank code: \${esc(w.bank_code||'missing')} · Transfer: \${esc(ts)}</div>\${w.transfer_reference?\`<div class="mut">Reference: \${esc(w.transfer_reference)}</div>\`:''}<div class="mut">\${new Date(w.created_at).toLocaleString()}</div>\${w.admin_note?\`<div class="mut">Note: \${esc(w.admin_note)}</div>\`:''}\${w.status==='pending'?\`<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">\${!d.payouts_enabled?\`<span class="mut">Payouts paused until verified Paystack transfers are enabled.</span>\`:''}\${d.payouts_enabled&&ts==='not_started'?\`<button class="btn sm" data-a="wdstart" data-id="\${w.id}">Start Paystack transfer</button>\`:''}\${d.payouts_enabled&&ts==='otp'?\`<input id="wdotp-\${w.id}" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Paystack OTP" style="max-width:130px"><button class="btn sm" data-a="wdfinalize" data-id="\${w.id}">Finalize OTP</button>\`:''}\${d.payouts_enabled&&['pending','received','unknown'].includes(ts)?\`<button class="btn sm" data-a="wdreconcile" data-id="\${w.id}">Reconcile transfer</button>\`:''}\${!inFlight?\`<button class="btn sm warn" data-a="wdrej" data-id="\${w.id}">Reject</button>\`:''}</div>\`:''}</div>\`}).join('')||empty('🏦','No withdrawals yet'))}
+adminwd:async()=>{
+const d=await api('/admin/withdrawals');
+const l=d.withdrawals.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
+const rows=l.map(w=>{
+  const u=(w.wallet_accounts&&w.wallet_accounts.profiles)||{};
+  const shop=w.wallet_accounts&&w.wallet_accounts.businesses;
+  const ts=w.transfer_status||'not_started';
+  const inFlight=['pending','otp','received','unknown'].includes(ts);
+  let controls='';
+  if(w.status==='pending'){
+    if(!d.payouts_enabled) controls='<span class="mut">Payouts paused until verified Paystack transfers are enabled.</span>';
+    else if(ts==='not_started') controls='<button class="btn sm" data-a="wdstart" data-id="'+esc(w.id)+'">Start Paystack transfer</button>';
+    else if(ts==='otp') controls='<input id="wdotp-'+esc(w.id)+'" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Paystack OTP" style="max-width:130px"><button class="btn sm" data-a="wdfinalize" data-id="'+esc(w.id)+'">Finalize OTP</button>';
+    else if(['pending','received','unknown'].includes(ts)) controls='<button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
+    if(!inFlight) controls+='<button class="btn sm warn" data-a="wdrej" data-id="'+esc(w.id)+'">Reject</button>';
+    controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+controls+'</div>';
+  }
+  return '<div class="card"><div class="row"><b>'+naira(w.amount_kobo)+'</b>'+pill(w.status)+'</div>'+
+    '<div>'+(shop?'🏪 '+esc(shop.name)+' · ':'')+esc(u.full_name||'')+' · '+esc(u.phone||'')+'</div>'+
+    '<div class="mut">'+esc(w.bank_name)+' · '+esc(w.account_number)+' · '+esc(w.account_name)+'</div>'+
+    '<div class="mut">Bank code: '+esc(w.bank_code||'missing')+' · Transfer: '+esc(ts)+'</div>'+
+    (w.transfer_reference?'<div class="mut">Reference: '+esc(w.transfer_reference)+'</div>':'')+
+    '<div class="mut">'+new Date(w.created_at).toLocaleString()+'</div>'+
+    (w.admin_note?'<div class="mut">Note: '+esc(w.admin_note)+'</div>':'')+controls+'</div>';
+});
+return '<h2 class="sec" style="margin-top:2px">🏦 Withdrawals</h2>'+(rows.join('')||empty('🏦','No withdrawals yet'));
+}
 });
 Object.assign(A,{
 usecredit:async(id,el)=>{const r=await api('/orders/'+id+'/credit',{method:'POST',body:{use:el.dataset.use==='1'}});if(r.paid)toast('Paid with your wallet credit');BC.t=0;route()},
