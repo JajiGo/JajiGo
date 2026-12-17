@@ -558,4 +558,52 @@ begin
   end if;
 end
 $mismatch_event$;
+
+
+-- Unknown provider states freeze the withdrawal; they must not release reserved money.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '80000000-0000-0000-0000-000000000005',
+  '50000000-0000-0000-0000-000000000004',
+  3000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=67000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $unknown_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '80000000-0000-0000-0000-000000000005',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_unknown_000005','RCP_test_unknown',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('1',64),'transfer.future','jajigo_wd_unknown_000005','unknown',
+    3000,'NGN','RCP_test_unknown','0123456789','044','TRF_test_unknown',null
+  );
+  if result->>'status' <> 'unknown_status' then raise exception 'unknown provider status was not frozen: %',result; end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000005',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Manual review'
+    );
+    raise exception 'unknown transfer must not be manually rejected';
+  exception when others then
+    if sqlerrm <> 'transfer_in_progress' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000005') <> 'pending' then
+    raise exception 'unknown transfer changed withdrawal status';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000005') <> 'unknown' then
+    raise exception 'unknown transfer state was not persisted';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'unknown transfer released reserved funds';
+  end if;
+end
+$unknown_event$;
+
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
