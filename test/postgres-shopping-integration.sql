@@ -711,4 +711,49 @@ begin
 end
 $manual_reject$;
 
+-- A definitive Paystack initiation rejection plus a verify-not-found result
+-- can release the reservation once; ambiguous failures cannot use this RPC.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000007',
+  '50000000-0000-0000-0000-000000000004',
+  2000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $uncreated_transfer$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_uncreated_000007','RCP_test_uncreated',null
+  );
+  result := public.release_uncreated_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_uncreated_000007','Paystack insufficient balance; verify returned not found'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'uncreated transfer reservation was not released: %',result; end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'uncreated transfer failure did not restore exact funds';
+  end if;
+  begin
+    perform public.release_uncreated_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000007',
+      '10000000-0000-0000-0000-000000000001',
+      'jajigo_wd_uncreated_000007','Duplicate release'
+    );
+    raise exception 'uncreated transfer reservation was released twice';
+  exception when others then
+    if sqlerrm <> 'withdrawal_not_payable' then raise; end if;
+  end;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 4 then
+    raise exception 'uncreated transfer retry duplicated the refund ledger';
+  end if;
+end
+$uncreated_transfer$;
+
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
