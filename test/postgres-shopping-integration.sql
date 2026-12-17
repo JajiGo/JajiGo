@@ -371,8 +371,46 @@ begin
 end
 $withdrawal_reject_retry$;
 
+-- Seller withdrawal requests must persist the verified bank code.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000005',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',0,100000);
+
+do $seller_bank_details$
+declare wid uuid;
+begin
+  begin
+    perform public.request_seller_withdrawal_for_business(
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      50000,'Test Bank',null,'0123456789','Test Account'
+    );
+    raise exception 'seller withdrawal without bank code should fail';
+  exception when others then
+    if sqlerrm <> 'bank_details_incomplete' then raise; end if;
+  end;
+
+  wid := public.request_seller_withdrawal_for_business(
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    50000,'Test Bank','044','0123456789','Test Account'
+  );
+  if (select bank_code from withdrawal_requests where id=wid) <> '044' then
+    raise exception 'seller withdrawal did not persist Paystack bank code';
+  end if;
+  if (select account_number from withdrawal_requests where id=wid) <> '0123456789' then
+    raise exception 'seller withdrawal did not persist verified account number';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000005') <> 50000 then
+    raise exception 'seller withdrawal did not reserve wallet funds';
+  end if;
+end
+$seller_bank_details$;
+
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
+\i migrations/20261217_verified_withdrawal_bank_details.sql
 
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000004',
