@@ -15,9 +15,23 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   async function paystack(path, opt = {}) {
     if (!KEY) throw fail(503, 'Online payment is not set up yet');
-    const r = await fetch('https://api.paystack.co' + path, { ...opt, headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' } });
+    let r;
+    try {
+      r = await fetch('https://api.paystack.co' + path, {
+        ...opt,
+        headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }
+      });
+    } catch (error) {
+      const networkError = fail(502, 'Paystack could not be reached. The transfer state must be reconciled before retrying.');
+      networkError.networkError = true;
+      throw networkError;
+    }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.status) throw fail(502, j.message || 'Paystack could not be reached');
+    if (!r.ok || !j.status) {
+      const providerError = fail(502, j.message || 'Paystack could not be reached');
+      providerError.providerStatus = r.status;
+      throw providerError;
+    }
     return j.data;
   }
   let transferBanksCache = null;
