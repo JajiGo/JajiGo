@@ -2,7 +2,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
 const payments = require('../payments');
 
 const baseWithdrawal = () => ({
@@ -43,12 +42,14 @@ function makeHarness({ withdrawal = baseWithdrawal(), payoutsEnabled = true, rpc
       rpcCalls.push({ name, args });
       if (rpcResult) return rpcResult(name, args);
       if (name === 'prepare_withdrawal_transfer') {
-        return { data: { status: 'prepared', transfer_status: 'pending' }, error: null };
+        return { data: { status: withdrawal.transfer_reference ? 'already_prepared' : 'prepared', transfer_status: withdrawal.transfer_status || 'pending' }, error: null };
       }
       if (name === 'set_withdrawal_transfer_state') {
         return { data: { status: args.p_status }, error: null };
       }
       if (name === 'record_paystack_withdrawal_event') {
+        if (Number(args.p_amount_kobo) !== Number(withdrawal.amount_kobo)) return { data: { status: 'verification_mismatch' }, error: null };
+        if (['pending','otp','received','unknown'].includes(args.p_transfer_status)) return { data: { status: 'non_final' }, error: null };
         return { data: { status: 'success_verified' }, error: null };
       }
       return { data: null, error: null };
