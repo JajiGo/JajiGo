@@ -51,7 +51,7 @@ test('verified failures and reversals release reserved funds once', () => {
 
 test('manual admin payout completion remains blocked and in-flight rejection is blocked', () => {
   assert.match(migration, /if p_action='paid' then raise exception 'payout_transfer_required'/);
-  assert.match(migration, /transfer_status in \\('pending','otp','received','unknown'\\)/);
+  assert.ok(migration.includes("if wr.transfer_status in ('pending','otp','received','unknown') then"));
   assert.match(migration, /transfer_in_progress/);
   assert.match(migration, /funds_released_at=coalesce\(funds_released_at,now\(\)\)/);
 });
