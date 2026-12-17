@@ -11,6 +11,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
   const uuid = (v) => { if (!z.string().uuid().safeParse(v).success) throw fail(400, 'Invalid id'); return v; };
   const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true });
+  const bankResolveLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true });
   const log = (actor_id, action, entity, entity_id, details) => db.from('financial_audit_log').insert({ actor_id, action, entity, entity_id: String(entity_id), details });
 
   async function paystack(path, opt = {}) {
@@ -172,7 +173,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.get('/api/payments/banks', limiter, wrap(async (req, res) => {
     res.json({ banks: await listTransferBanks() });
   }));
-  app.post('/api/payments/resolve-account', requireAuth, limiter, wrap(async (req, res) => {
+  app.post('/api/payments/resolve-account', requireAuth, bankResolveLimiter, wrap(async (req, res) => {
     const b = validate(z.object({
       bank_code: z.string().trim().min(1).max(20),
       account_number: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits')
