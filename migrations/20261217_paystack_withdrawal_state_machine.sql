@@ -43,7 +43,7 @@ create table if not exists public.paystack_withdrawal_events (
 create index if not exists paystack_withdrawal_events_reference_idx
   on public.paystack_withdrawal_events(transfer_reference, created_at desc);
 
-revoke all on table public.paystack_withdrawal_events from public,anon,authenticated;
+revoke all on table public.paystack_withdrawal_events from public,anon,authenticated,service_role;
 
 -- A reference and recipient are persisted BEFORE calling Paystack. Retrying
 -- the same preparation is safe; changing either value after preparation is not.
