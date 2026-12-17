@@ -31,6 +31,11 @@ test('payment settlement preserves duplicate and invalid-order refund guards', (
   assert.ok(migration.includes("'payment_unsupported_scope_refunded'"));
   assert.ok(migration.includes("return jsonb_build_object('status', 'refunded_to_wallet'"));
   assert.ok(migration.includes("if pr.status in ('success', 'refunded')"));
+  const refundRetryGuard = migration.indexOf("if pr.status in ('success', 'refunded') then");
+  const unsupportedScopeGuard = migration.indexOf("if pr.marketplace::text <> 'shopping'");
+  assert.ok(refundRetryGuard >= 0 && unsupportedScopeGuard >= 0);
+  assert.ok(refundRetryGuard < unsupportedScopeGuard,
+    'already-refunded payments must return before any wallet-credit refund branch');
   assert.ok(migration.includes("and status = 'success'"));
   assert.ok(migration.includes("id <> pr.id"));
   assert.ok(migration.includes("if o.status in ('cancelled', 'rejected')"));
