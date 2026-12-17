@@ -306,3 +306,21 @@ test('ambiguous Paystack 5xx does not release reserved wallet funds', async () =
   }
 });
 
+test('duplicate reference plus verify-not-found stays frozen instead of refunding', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ initiationError: 'Duplicate reference', verifyNotFound: true });
+  try {
+    const h = makeHarness();
+    await assert.rejects(
+      h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer')(adminRequest(h.withdrawal.id), response()),
+      error => error.status === 409
+    );
+    assert.equal(h.rpcCalls.some(x => x.name === 'release_uncreated_withdrawal_transfer'), false);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
