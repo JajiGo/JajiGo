@@ -176,6 +176,68 @@ begin
 end
 $function$;
 
+-- Release a reservation only when Paystack explicitly rejected initiation
+-- and a subsequent verification lookup confirms that no transfer was created.
+create or replace function public.release_uncreated_withdrawal_transfer(
+  p_id uuid,
+  p_admin uuid,
+  p_reference text,
+  p_reason text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  wr public.withdrawal_requests;
+  owner uuid;
+begin
+  if p_admin is null then raise exception 'admin_required'; end if;
+  if p_reference is null or nullif(btrim(p_reference),'') is null then
+    raise exception 'transfer_reference_required';
+  end if;
+  if nullif(btrim(p_reason),'') is null then raise exception 'failure_reason_required'; end if;
+
+  select * into wr from public.withdrawal_requests where id=p_id for update;
+  if not found then raise exception 'withdrawal_not_found'; end if;
+  if wr.status not in ('pending','approved') or wr.transfer_reference is distinct from p_reference then
+    raise exception 'withdrawal_not_payable';
+  end if;
+  if wr.transfer_status <> 'pending' or wr.transfer_code is not null
+     or wr.transfer_verified_at is not null or wr.funds_released_at is not null then
+    raise exception 'transfer_not_proven_uncreated';
+  end if;
+
+  select owner_id into owner from public.wallet_accounts where id=wr.wallet_id for update;
+  if not found then raise exception 'wallet_not_found'; end if;
+
+  update public.withdrawal_requests
+  set status='rejected',
+      transfer_status='failed',
+      transfer_failure_reason=left(btrim(p_reason),300),
+      funds_released_at=now(),
+      admin_note='Paystack rejected transfer initiation; no transfer was found.'
+  where id=p_id;
+
+  update public.wallet_accounts
+  set available_kobo=available_kobo+wr.amount_kobo
+  where id=wr.wallet_id;
+
+  insert into public.wallet_transactions(wallet_id,kind,amount_kobo,note)
+  values(wr.wallet_id,'adjustment',wr.amount_kobo,'Paystack rejected transfer before creation; reserved funds returned');
+
+  insert into public.notifications(user_id,title,body,kind)
+  values(owner,'Withdrawal not completed',
+    'Paystack could not create the bank transfer. The reserved amount has been returned to your JajiGo Wallet.','withdrawal');
+
+  insert into public.financial_audit_log(actor_id,action,entity,entity_id,details)
+  values(p_admin,'withdrawal_transfer_not_created','withdrawal_requests',p_id::text,
+    jsonb_build_object('reference',p_reference,'amount_kobo',wr.amount_kobo,'reason',left(btrim(p_reason),300)));
+
+  return jsonb_build_object('status','funds_released','withdrawal_id',p_id);
+end
+$function$;
+
 -- This function is called only after the server verifies the signed webhook
 -- AND fetches the transfer from Paystack's verification endpoint. It never
 -- trusts a webhook payload alone to mark a payout successful.
@@ -431,6 +493,10 @@ grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text
 revoke all on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
   from public,anon,authenticated,service_role;
 grant execute on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
+  to service_role;
+revoke all on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
   to service_role;
 revoke all on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
   from public,anon,authenticated;
