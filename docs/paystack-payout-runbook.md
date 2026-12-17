@@ -6,11 +6,12 @@ This is the release gate for automated bank withdrawals. A successful HTTP respo
 
 - Admin manual "paid" action is disabled in both the API and admin UI.
 - Withdrawal requests reserve wallet funds when created.
-- The PR branch contains an additive transfer-state migration, service-role-only preparation/settlement RPCs, and a transfer webhook handler that verifies each event against Paystack's transfer-verification endpoint before calling the database.
+- The PR branch now loads the Nigerian NUBAN bank list from Paystack, resolves account numbers before submission, and re-resolves them server-side before storing the verified account name and bank code for customer and seller withdrawals.
+- The branch also contains an additive transfer-state migration, service-role-only preparation/settlement RPCs, and a transfer webhook handler that verifies each event against Paystack's transfer-verification endpoint before calling the database.
 - The database state machine checks the exact reference, amount, NGN currency, recipient code, account number, and bank code; it deduplicates raw webhook bodies and releases reserved funds once on verified failure or reversal.
-- Production transfer-recipient creation, beneficiary account resolution, transfer initiation, OTP finalization, and scheduled reconciliation are still not connected.
-- The migration has not been applied to the connected Supabase project. The webhook handler will fail closed if the RPC is unavailable; no payout can be initiated by the current admin UI.
-- Do not deploy or apply the migration until the remaining lifecycle, provider eligibility, test-mode flow, and reconciliation are reviewed.
+- Production transfer-recipient creation, transfer initiation, OTP finalization, and scheduled reconciliation are still not connected.
+- The payout and seller-bank migrations have not been applied to the connected Supabase project. The seller withdrawal API requires the new seven-argument RPC; deploy the migrations before deploying that API code. The webhook handler will fail closed if its RPC is unavailable; no payout can be initiated by the current admin UI.
+- Do not deploy or apply the migrations until the remaining lifecycle, provider eligibility, test-mode flow, and reconciliation are reviewed.
 
 ## Required provider setup
 
