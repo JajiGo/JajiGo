@@ -186,4 +186,77 @@ begin
   end if;
 end $$;
 
+
+-- Settled JajiGo earnings must not be refunded without a verified seller clawback.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',0,4500)
+on conflict (owner_id,business_id) do update
+set pending_kobo = 0, available_kobo = 4500;
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000002',
+        '20000000-0000-0000-0000-000000000002',5000,10,500,4500,
+        'jajigo_collects',true,'60000000-0000-0000-0000-000000000002');
+
+do $settled_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000002',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','settled earnings test'
+    );
+    raise exception 'expected settled earnings reversal failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%settled%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000002') <> 'accepted' then
+    raise exception 'settled earnings failure did not roll back order status';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000003') <> 4500 then
+    raise exception 'settled earnings failure changed seller available balance';
+  end if;
+  if (select count(*) from commission_records where id='70000000-0000-0000-0000-000000000002' and not voided) <> 1 then
+    raise exception 'settled earnings failure voided commission record';
+  end if;
+end
+$settled_refund_guard$;
+
+-- Provider-collected payments require provider refund confirmation; JajiGo must not mint wallet credit.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000003',
+        '20000000-0000-0000-0000-000000000002',5000,10,500,4500,
+        'provider_collects',false,'60000000-0000-0000-0000-000000000003');
+
+do $provider_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000003',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','provider refund test'
+    );
+    raise exception 'expected provider refund confirmation failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%provider-collected%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000003') <> 'accepted' then
+    raise exception 'provider refund failure did not roll back order status';
+  end if;
+  if (select count(*) from commission_records where id='70000000-0000-0000-0000-000000000003' and not voided) <> 1 then
+    raise exception 'provider refund failure voided commission record';
+  end if;
+end
+$provider_refund_guard$;
+
 \echo 'POSTGRES SHOPPING MIGRATION INTEGRATION TESTS PASSED'
