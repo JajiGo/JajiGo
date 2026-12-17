@@ -47,6 +47,7 @@ function makeHarness({ withdrawal = baseWithdrawal(), payoutsEnabled = true, rpc
       if (name === 'set_withdrawal_transfer_state') {
         return { data: { status: args.p_status }, error: null };
       }
+      if (name === 'release_uncreated_withdrawal_transfer') return { data: { status: 'funds_released' }, error: null };
       if (name === 'record_paystack_withdrawal_event') {
         if (Number(args.p_amount_kobo) !== Number(withdrawal.amount_kobo)) return { data: { status: 'verification_mismatch' }, error: null };
         if (['pending','otp','received','unknown'].includes(args.p_transfer_status)) return { data: { status: 'non_final' }, error: null };
@@ -74,7 +75,7 @@ function response() {
   };
 }
 
-function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending', mismatch = false } = {}) {
+function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending', mismatch = false, initiationError = null, verifyNotFound = false, initiationServerError = false } = {}) {
   const previousFetch = global.fetch;
   const calls = [];
   global.fetch = async (url, options = {}) => {
@@ -91,6 +92,9 @@ function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending
         details: { account_number: '0123456789', bank_code: '044' }
       };
     } else if (path === '/transfer') {
+      if (initiationError || initiationServerError) {
+        return { ok: false, status: initiationServerError ? 500 : 400, async json() { return { status: false, message: initiationError || 'Temporary Paystack error' }; } };
+      }
       data = {
         reference: 'jajigo_wd_0123456789abcdef01234567',
         status: transferStatus,
@@ -107,6 +111,9 @@ function installPaystackMock({ transferStatus = 'otp', verifiedStatus = 'pending
         transfer_code: 'TRF_test_123'
       };
     } else if (path.startsWith('/transfer/verify/')) {
+      if (verifyNotFound) {
+        return { ok: false, status: 404, async json() { return { status: false, message: 'Transfer not found' }; } };
+      }
       data = {
         reference: 'jajigo_wd_0123456789abcdef01234567',
         status: mismatch ? 'success' : verifiedStatus,
@@ -254,3 +261,41 @@ test('admin transfer initiation stays disabled by default and never contacts Pay
     else process.env.PAYSTACK_SECRET_KEY = previousSecret;
   }
 });
+
+test('definitive Paystack 4xx plus verify-not-found releases the reservation once', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ initiationError: 'Insufficient transfer balance', verifyNotFound: true });
+  try {
+    const h = makeHarness();
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer');
+    const res = response();
+    await route(adminRequest(h.withdrawal.id), res);
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.status, 'funds_released');
+    assert.equal(h.rpcCalls.some(x => x.name === 'release_uncreated_withdrawal_transfer'), true);
+    assert.equal(h.rpcCalls.some(x => x.name === 'record_paystack_withdrawal_event'), false);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('ambiguous Paystack 5xx does not release reserved wallet funds', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ initiationServerError: true });
+  try {
+    const h = makeHarness();
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/initiate-transfer');
+    await assert.rejects(route(adminRequest(h.withdrawal.id), response()), error => error.providerStatus === 500);
+    assert.equal(h.rpcCalls.some(x => x.name === 'release_uncreated_withdrawal_transfer'), false);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
