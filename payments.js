@@ -5,7 +5,7 @@ const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
 const { verifyPaystackWebhookSignature, normalizeTransferStatus } = require('./payout-transfers');
 
-module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate }) {
+module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate, payoutsEnabled = false }) {
   const KEY = process.env.PAYSTACK_SECRET_KEY;                    // secret: only ever on the server
   const APP_URL = (process.env.APP_URL || 'https://jajigo.onrender.com').replace(/\/$/, '');
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
@@ -52,7 +52,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   const normalizeAccountName = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-NG');
   // Keep new withdrawal requests closed until recipient creation, OTP finalization,
   // reconciliation, and verified transfer initiation are all implemented.
-  const PAYOUTS_ENABLED = false;
+  const PAYOUTS_ENABLED = payoutsEnabled === true;
 
   async function paymentMode() {
     const { data } = await db.from('platform_settings').select('value').eq('key', 'payment_mode_shopping').maybeSingle();
