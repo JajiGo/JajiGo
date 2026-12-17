@@ -132,8 +132,8 @@ insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
 on conflict do nothing;
 insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
 values
- ('63000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000101','20000000-0000-0000-0000-000000000103','pending','pickup',5000,5000,'unpaid'),
- ('63000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000102','20000000-0000-0000-0000-000000000104','pending','pickup',10000,10000,'unpaid');
+ ('64000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000101','20000000-0000-0000-0000-000000000103','pending','pickup',5000,5000,'unpaid'),
+ ('64000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000102','20000000-0000-0000-0000-000000000104','pending','pickup',10000,10000,'unpaid');
 SQL
 
 apply_credit() {
@@ -144,13 +144,13 @@ apply_credit() {
 }
 
 set +e
-apply_credit '10000000-0000-0000-0000-000000000101' '63000000-0000-0000-0000-000000000001' "$tmp/credit-full-a.log" &
+apply_credit '10000000-0000-0000-0000-000000000101' '64000000-0000-0000-0000-000000000001' "$tmp/credit-full-a.log" &
 credit_full_a=$!
-apply_credit '10000000-0000-0000-0000-000000000101' '63000000-0000-0000-0000-000000000001' "$tmp/credit-full-b.log" &
+apply_credit '10000000-0000-0000-0000-000000000101' '64000000-0000-0000-0000-000000000001' "$tmp/credit-full-b.log" &
 credit_full_b=$!
-apply_credit '10000000-0000-0000-0000-000000000102' '63000000-0000-0000-0000-000000000002' "$tmp/credit-partial-a.log" &
+apply_credit '10000000-0000-0000-0000-000000000102' '64000000-0000-0000-0000-000000000002' "$tmp/credit-partial-a.log" &
 credit_partial_a=$!
-apply_credit '10000000-0000-0000-0000-000000000102' '63000000-0000-0000-0000-000000000002' "$tmp/credit-partial-b.log" &
+apply_credit '10000000-0000-0000-0000-000000000102' '64000000-0000-0000-0000-000000000002' "$tmp/credit-partial-b.log" &
 credit_partial_b=$!
 wait "$credit_full_a"; full_a=$?
 wait "$credit_full_b"; full_b=$?
@@ -170,15 +170,15 @@ begin
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000101') <> 0 then
     raise exception 'full-credit race did not debit the customer wallet exactly once';
   end if;
-  if (select payment_status from orders where id='63000000-0000-0000-0000-000000000001') <> 'paid'
-     or (select credit_applied_kobo from orders where id='63000000-0000-0000-0000-000000000001') <> 5000 then
+  if (select payment_status from orders where id='64000000-0000-0000-0000-000000000001') <> 'paid'
+     or (select credit_applied_kobo from orders where id='64000000-0000-0000-0000-000000000001') <> 5000 then
     raise exception 'full-credit race did not settle the order exactly once';
   end if;
   if (select pending_kobo from wallet_accounts where business_id='20000000-0000-0000-0000-000000000103') <> 4500 then
     raise exception 'full-credit race duplicated or lost seller earnings';
   end if;
-  if (select count(*) from payment_records where order_id='63000000-0000-0000-0000-000000000001') <> 1
-     or (select count(*) from commission_records where order_id='63000000-0000-0000-0000-000000000001') <> 1 then
+  if (select count(*) from payment_records where order_id='64000000-0000-0000-0000-000000000001') <> 1
+     or (select count(*) from commission_records where order_id='64000000-0000-0000-0000-000000000001') <> 1 then
     raise exception 'full-credit race duplicated payment or commission records';
   end if;
   if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000101' and kind='credit_spent') <> 1 then
@@ -186,14 +186,14 @@ begin
   end if;
 
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000102') <> 0
-     or (select credit_applied_kobo from orders where id='63000000-0000-0000-0000-000000000002') <> 6000
-     or (select payment_status from orders where id='63000000-0000-0000-0000-000000000002') <> 'unpaid' then
+     or (select credit_applied_kobo from orders where id='64000000-0000-0000-0000-000000000002') <> 6000
+     or (select payment_status from orders where id='64000000-0000-0000-0000-000000000002') <> 'unpaid' then
     raise exception 'partial-credit race did not preserve one partial debit';
   end if;
   if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000102' and kind='credit_spent') <> 1 then
     raise exception 'partial-credit race wrote duplicate customer debit transactions';
   end if;
-  if exists(select 1 from payment_records where order_id='63000000-0000-0000-0000-000000000002') then
+  if exists(select 1 from payment_records where order_id='64000000-0000-0000-0000-000000000002') then
     raise exception 'partial-credit race unexpectedly settled the order';
   end if;
 end
