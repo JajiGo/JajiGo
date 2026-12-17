@@ -64,6 +64,28 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (error) throw error;
     return data;
   }
+  async function loadAdminWithdrawal(id) {
+    const { data, error } = await db.from('withdrawal_requests')
+      .select('id,amount_kobo,bank_name,bank_code,account_number,account_name,status,transfer_reference,transfer_recipient_code,transfer_code,transfer_status,funds_released_at')
+      .eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!data) throw fail(404, 'Withdrawal not found');
+    return data;
+  }
+  function isTransferNotFound(error) {
+    return /transfer.*not found|not found.*transfer/i.test(String(error && error.message || ''));
+  }
+  function assertPayableWithdrawal(withdrawal) {
+    if (!['pending','approved'].includes(withdrawal.status) || withdrawal.funds_released_at) {
+      throw fail(409, 'This withdrawal is no longer payable.');
+    }
+    if (!Number.isSafeInteger(Number(withdrawal.amount_kobo)) || Number(withdrawal.amount_kobo) <= 0) {
+      throw fail(409, 'Withdrawal amount is invalid.');
+    }
+    if (!withdrawal.bank_code || !/^\d{10}$/.test(String(withdrawal.account_number || '')) || !withdrawal.account_name) {
+      throw fail(409, 'Verified bank details are required before a transfer.');
+    }
+  }
   async function recordVerifiedTransfer(transfer, withdrawal, adminId, eventType = 'admin.transfer.verify') {
     if (!transfer || !transfer.reference || transfer.reference !== withdrawal.transfer_reference) {
       throw fail(502, 'Paystack returned a mismatched transfer reference');
