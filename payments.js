@@ -180,6 +180,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.patch('/api/admin/withdrawals/:id', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ action: z.enum(['paid', 'reject']), note: z.string().trim().max(300).optional() }), req.body);
     if (b.action === 'reject' && !b.note) throw fail(400, 'A reason is required');
+    // Fail closed at the API layer too: the live database may not yet have the
+    // hardening migration, so never let an admin click mark a payout as paid.
+    if (b.action === 'paid') throw fail(409, 'Payouts are paused until a verified Paystack transfer flow is configured. No withdrawal was marked paid.');
     const { error } = await db.rpc('decide_withdrawal', { p_id: uuid(req.params.id), p_admin: req.user.id, p_action: b.action, p_note: b.note || null });
     if (error) {
       if (/already_decided/.test(error.message)) throw fail(409, 'This withdrawal was already decided.');
