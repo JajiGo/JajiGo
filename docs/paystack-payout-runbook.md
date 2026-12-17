@@ -11,6 +11,7 @@ This is the release gate for automated bank withdrawals. A successful HTTP respo
 - The database state machine checks the exact reference, amount, NGN currency, recipient code, account number, and bank code; it deduplicates raw webhook bodies and releases reserved funds once on verified failure or reversal.
 - Production transfer-recipient creation, transfer initiation, OTP finalization, and scheduled reconciliation are still not connected.
 - The payout and seller-bank migrations have not been applied to the connected Supabase project. The seller withdrawal API requires the new seven-argument RPC; deploy the migrations before deploying that API code. The webhook handler will fail closed if its RPC is unavailable; no payout can be initiated by the current admin UI.
+- Older withdrawal rows may have `bank_code = NULL`; the transfer-preparation RPC deliberately refuses those rows. Re-collect and verify bank details before any transfer is attempted; do not infer a bank code from the bank name.
 - Do not deploy or apply the migrations until the remaining lifecycle, provider eligibility, test-mode flow, and reconciliation are reviewed.
 
 ## Required provider setup
