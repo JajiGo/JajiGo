@@ -422,9 +422,11 @@ end
 $seller_bank_details$;
 
 
+-- Use a second customer so payout tests do not collide with the checkout wallet.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000002');
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000004',
-        '10000000-0000-0000-0000-000000000001',null,0,100000);
+        '10000000-0000-0000-0000-000000000002',null,0,100000);
 
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
