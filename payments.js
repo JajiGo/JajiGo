@@ -91,11 +91,6 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       throw fail(502, 'Paystack returned a mismatched transfer reference');
     }
     const status = normalizeTransferStatus(transfer.status);
-    if (['pending','otp','received','unknown'].includes(status)) {
-      return { ...(await saveNonFinalTransferState(
-        withdrawal, adminId, status, transfer.transfer_code
-      )), reference: transfer.reference, transfer_code: transfer.transfer_code || null };
-    }
     const recipient = transfer.recipient || {};
     const details = recipient.details || {};
     const eventKey = crypto.createHash('sha256').update(JSON.stringify(transfer)).digest('hex');
