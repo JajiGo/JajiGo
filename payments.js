@@ -64,13 +64,14 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (error) throw error;
     return data;
   }
-  async function recordVerifiedTransfer(transfer, adminId, eventType = 'admin.transfer.verify') {
-    if (!transfer || !transfer.reference) throw fail(502, 'Paystack returned no transfer reference');
+  async function recordVerifiedTransfer(transfer, withdrawal, adminId, eventType = 'admin.transfer.verify') {
+    if (!transfer || !transfer.reference || transfer.reference !== withdrawal.transfer_reference) {
+      throw fail(502, 'Paystack returned a mismatched transfer reference');
+    }
     const status = normalizeTransferStatus(transfer.status);
     if (['pending','otp','received','unknown'].includes(status)) {
       return { ...(await saveNonFinalTransferState(
-        { id: transfer.withdrawal_id, transfer_reference: transfer.reference },
-        adminId, status, transfer.transfer_code
+        withdrawal, adminId, status, transfer.transfer_code
       )), reference: transfer.reference, transfer_code: transfer.transfer_code || null };
     }
     const recipient = transfer.recipient || {};
