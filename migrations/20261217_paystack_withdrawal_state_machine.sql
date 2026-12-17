@@ -117,6 +117,63 @@ begin
 end
 $function$;
 
+-- Persist non-final provider responses (pending/OTP/received) without
+-- changing wallet balances. Final statuses must use the verified-event RPC.
+create or replace function public.set_withdrawal_transfer_state(
+  p_id uuid,
+  p_admin uuid,
+  p_reference text,
+  p_status text,
+  p_transfer_code text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  wr public.withdrawal_requests;
+begin
+  if p_admin is null then raise exception 'admin_required'; end if;
+  if p_reference is null or nullif(btrim(p_reference),'') is null then
+    raise exception 'transfer_reference_required';
+  end if;
+  if p_status not in ('pending','otp','received','unknown') then
+    raise exception 'non_final_transfer_status_required';
+  end if;
+
+  select * into wr
+  from public.withdrawal_requests
+  where id=p_id
+  for update;
+  if not found then raise exception 'withdrawal_not_found'; end if;
+  if wr.status not in ('pending','approved') or wr.funds_released_at is not null then
+    raise exception 'withdrawal_not_payable';
+  end if;
+  if wr.transfer_reference is distinct from p_reference then
+    raise exception 'transfer_reference_mismatch';
+  end if;
+  if wr.transfer_status in ('success','failed','reversed','abandoned','blocked','rejected') then
+    raise exception 'transfer_already_final';
+  end if;
+  if wr.transfer_status='unknown' and p_status<>'unknown' then
+    raise exception 'transfer_requires_reconciliation';
+  end if;
+
+  update public.withdrawal_requests
+  set transfer_status=p_status,
+      transfer_code=coalesce(nullif(p_transfer_code,''),transfer_code)
+  where id=p_id;
+
+  insert into public.financial_audit_log(actor_id,action,entity,entity_id,details)
+  values(
+    p_admin,'withdrawal_transfer_state_updated','withdrawal_requests',p_id::text,
+    jsonb_build_object('reference',p_reference,'transfer_status',p_status)
+  );
+
+  return jsonb_build_object('status',p_status,'withdrawal_id',p_id);
+end
+$function$;
+
 -- This function is called only after the server verifies the signed webhook
 -- AND fetches the transfer from Paystack's verification endpoint. It never
 -- trusts a webhook payload alone to mark a payout successful.
@@ -368,6 +425,10 @@ $function$;
 revoke all on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
   from public,anon,authenticated;
 grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
+  to service_role;
+revoke all on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
   to service_role;
 revoke all on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
   from public,anon,authenticated;
