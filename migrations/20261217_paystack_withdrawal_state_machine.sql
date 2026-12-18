@@ -158,6 +158,12 @@ begin
   if wr.transfer_status='unknown' and p_status<>'unknown' then
     raise exception 'transfer_requires_reconciliation';
   end if;
+  -- Provider responses can arrive out of order. Never let an older non-final
+  -- state erase evidence that the transfer advanced to OTP or was received.
+  if (wr.transfer_status='otp' and p_status='pending')
+     or (wr.transfer_status='received' and p_status in ('pending','otp')) then
+    raise exception 'transfer_state_regression';
+  end if;
 
   update public.withdrawal_requests
   set transfer_status=p_status,
@@ -314,6 +320,22 @@ begin
   end if;
 
   if final_status in ('pending','otp','received') then
+    -- Webhook deliveries may be delayed or reordered. Keep an unknown state
+    -- frozen until an administrator performs an explicit Paystack recheck.
+    if wr.transfer_status='unknown' and coalesce(p_event_type,'') not like 'admin.transfer.%' then
+      update public.paystack_withdrawal_events
+      set outcome='unknown_state_frozen',processed_at=now()
+      where event_key=p_event_key;
+      return jsonb_build_object('status','unknown_state_frozen');
+    end if;
+    -- Ignore stale non-final states rather than regressing a transfer.
+    if (wr.transfer_status='otp' and final_status='pending')
+       or (wr.transfer_status='received' and final_status in ('pending','otp')) then
+      update public.paystack_withdrawal_events
+      set outcome='stale_non_final',processed_at=now()
+      where event_key=p_event_key;
+      return jsonb_build_object('status','stale_non_final');
+    end if;
     if wr.transfer_status not in ('success','failed','reversed','abandoned','blocked','rejected') then
       update public.withdrawal_requests
       set transfer_status=final_status,
