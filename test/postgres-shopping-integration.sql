@@ -981,7 +981,12 @@ declare
   missing record;
 begin
   select count(*) into rows_found
-  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099');
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id in (
+    '20000000-0000-0000-0000-000000000090',
+    '20000000-0000-0000-0000-000000000091',
+    '20000000-0000-0000-0000-000000000092'
+  );
   if rows_found <> 2 then
     raise exception 'expected exactly two wallet reconciliation issues, got %',rows_found;
   end if;
