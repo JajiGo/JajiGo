@@ -507,7 +507,10 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.post('/api/admin/withdrawals/:id/reconcile-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
-    if (!PAYOUTS_ENABLED) throw fail(503, 'Paystack transfers are not enabled on this server.');
+    // Reconciliation is read/verify-only against Paystack. Keep it available
+    // while new transfer initiation is paused so an in-flight payout can still
+    // be safely resolved and its wallet reservation recovered when necessary.
+    if (!KEY) throw fail(503, 'Paystack verification is not configured on this server.');
     const withdrawal = await loadAdminWithdrawal(uuid(req.params.id));
     if (!withdrawal.transfer_reference || !withdrawal.transfer_recipient_code) {
       throw fail(409, 'No prepared Paystack transfer exists for this withdrawal.');
