@@ -669,6 +669,67 @@ $unknown_event$;
 
 
 
+-- Delayed webhook deliveries must not thaw an unknown transfer or regress OTP.
+do $unknown_stale_event$
+declare result jsonb;
+begin
+  result := public.record_paystack_withdrawal_event(
+    repeat('3',64),'transfer.pending','jajigo_wd_unknown_000005','pending',
+    3000,'NGN','RCP_test_unknown','0123456789','044','TRF_test_unknown',null
+  );
+  if result->>'status' <> 'unknown_state_frozen' then
+    raise exception 'stale webhook unexpectedly thawed unknown state: %',result;
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'unknown' then
+    raise exception 'stale webhook changed unknown transfer state';
+  end if;
+end
+$unknown_stale_event$;
+
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000007',
+  '50000000-0000-0000-0000-000000000004',
+  2000,'Test Bank','044','0123456789','Test Account'
+);
+
+do $otp_monotonic$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_monotonic_000007','RCP_test_monotonic',null
+  );
+  perform public.set_withdrawal_transfer_state(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_monotonic_000007','otp','TRF_test_monotonic'
+  );
+  begin
+    perform public.set_withdrawal_transfer_state(
+      '81000000-0000-0000-0000-000000000007',
+      '10000000-0000-0000-0000-000000000001',
+      'jajigo_wd_monotonic_000007','pending','TRF_test_monotonic'
+    );
+    raise exception 'OTP state must not regress to pending';
+  exception when others then
+    if sqlerrm <> 'transfer_state_regression' then raise; end if;
+  end;
+  result := public.record_paystack_withdrawal_event(
+    repeat('4',64),'transfer.pending','jajigo_wd_monotonic_000007','pending',
+    2000,'NGN','RCP_test_monotonic','0123456789','044','TRF_test_monotonic',null
+  );
+  if result->>'status' <> 'stale_non_final' then
+    raise exception 'stale pending webhook was not ignored: %',result;
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000007') <> 'otp' then
+    raise exception 'stale pending webhook regressed OTP state';
+  end if;
+end
+$otp_monotonic$;
+
 -- A manual rejection of a transfer that was never prepared refunds once and records the release.
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
