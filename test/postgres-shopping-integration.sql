@@ -304,6 +304,32 @@ begin
 end
 $refund_retry$;
 
+-- Unsupported-scope payments also refund the actual verified charge, not the requested amount.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1000,1000,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('UNSUPPORTED-UNDERPAID-1','services',
+        '63000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        900,'initialized','jajigo_collects');
+
+do $unsupported_underpaid_refund$
+declare result jsonb;
+begin
+  result := public.settle_payment('UNSUPPORTED-UNDERPAID-1',600,'test','{"amount":600}'::jsonb);
+  if result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'unsupported underpayment was not refunded: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 1800 then
+    raise exception 'unsupported underpayment refunded the requested amount instead of actual charge';
+  end if;
+end
+$unsupported_underpaid_refund$;
+
 -- A verified underpayment must be refunded to the customer wallet, not stranded.
 insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
 values ('63000000-0000-0000-0000-000000000002',
@@ -331,7 +357,7 @@ begin
   if retry_result->>'status' <> 'already_settled' then
     raise exception 'underpayment refund retry was not idempotent: %',retry_result;
   end if;
-  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 2700 then
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 3300 then
     raise exception 'underpayment did not credit the actual charged amount exactly once';
   end if;
   if (select status from payment_records where reference='UNDERPAID-REFUND-1') <> 'refunded' then
