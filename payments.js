@@ -229,6 +229,11 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!p) throw fail(404, 'Payment not found');
     if (p.status === 'success') return res.json({ status: 'success', order_id: p.order_id });
     if (p.status === 'refunded') return res.json({ status: 'refunded', order_id: p.order_id, note: 'This payment was returned to your JajiGo Wallet.' });
+    if (p.status === 'partially_refunded') return res.json({
+      status: 'partially_refunded',
+      order_id: p.order_id,
+      note: 'A partial refund has been recorded for this payment.'
+    });
     const r = await confirmAndSettle(ref);
     console.log('payment verify', ref, r.status);
     if (r.status === 'refunded_to_wallet') return res.json({ status: 'refunded', order_id: p.order_id, note: 'We could not apply this payment to your order, so it was added to your JajiGo Wallet.' });
