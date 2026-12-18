@@ -57,6 +57,7 @@ test('pending wallet reconciliation is admin-protected and read-only', async () 
   }];
   const h = harness({ data: rows, error: null });
   assert.ok(h.roleChecks.includes('admin'));
+  assert.equal(h.routes.get('GET /api/admin/wallet-reconciliation').length, 4, 'admin reconciliation must be rate-limited');
   const route = h.routes.get('GET /api/admin/wallet-reconciliation').at(-1);
   const res = response();
   await route({ user: { id: '10000000-0000-4000-8000-000000000099' } }, res);
