@@ -42,6 +42,15 @@ test('webhook events are idempotent and unknown/non-final statuses do not releas
   assert.match(migration, /'unknown_status'/);
 });
 
+test('stale provider responses cannot regress OTP/received states or thaw unknown webhook states', () => {
+  assert.match(migration, /wr\.transfer_status='otp' and p_status='pending'/);
+  assert.match(migration, /wr\.transfer_status='received' and p_status in \('pending','otp'\)/);
+  assert.match(migration, /wr\.transfer_status='unknown' and coalesce\(p_event_type,''\) not like 'admin\.transfer\.%'/);
+  assert.match(migration, /outcome='unknown_state_frozen'/);
+  assert.match(migration, /outcome='stale_non_final'/);
+  assert.match(migration, /transfer_state_regression/);
+});
+
 test('verified failures and reversals release reserved funds once', () => {
   assert.ok(migration.includes("if wr.transfer_status <> 'pending' or wr.transfer_code is not null"));
   assert.ok(migration.includes('transfer_not_proven_uncreated'));
