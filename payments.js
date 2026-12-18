@@ -172,7 +172,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           amount: d.amount ?? null,
           requested_amount: d.requested_amount ?? null
         });
-        return { status: 'failed' };
+        return { status: 'currency_mismatch' };
       }
       // If Paystack adds its fee on top, data.amount is bigger than the order price. The order price we asked for
       // comes back as requested_amount. The customer must have paid at least that; underpayment is refused by the database.
@@ -237,6 +237,11 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const r = await confirmAndSettle(ref);
     console.log('payment verify', ref, r.status);
     if (r.status === 'refunded_to_wallet') return res.json({ status: 'refunded', order_id: p.order_id, note: 'We could not apply this payment to your order, so it was added to your JajiGo Wallet.' });
+    if (r.status === 'currency_mismatch') return res.json({
+      status: 'currency_mismatch',
+      order_id: p.order_id,
+      note: 'Paystack confirmed a payment in a non-NGN currency. It has been flagged for manual review and has not been credited to your JajiGo Wallet.'
+    });
     const ok = ['settled', 'already_settled'].includes(r.status);
     res.json({ status: ok ? 'success' : r.status, order_id: p.order_id });
   }));
