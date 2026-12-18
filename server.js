@@ -132,7 +132,7 @@ const businessSchema = z.object({
   email: z.string().email().optional(),
   address: z.string().max(300).optional(),
   service_area: z.string().max(200).optional(),
-  opening_hours: z.record(z.any()).optional(),
+  opening_hours: z.record(z.string(), z.any()).optional(),
   offers_delivery: z.boolean().optional(),
   on_site_service: z.boolean().optional(),
 });
