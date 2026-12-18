@@ -50,3 +50,11 @@ jobs:
           PGPASSWORD: jajigo_test_only
           PGDATABASE: jajigo_test
         run: bash test/postgres-shopping-concurrency.sh
+      - name: Execute concurrent PostgreSQL withdrawal and business-wallet isolation tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: bash test/postgres-withdrawal-concurrency.sh
