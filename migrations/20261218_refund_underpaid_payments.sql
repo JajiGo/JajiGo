@@ -35,6 +35,15 @@ begin
     return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
   end if;
 
+  if p_amount is null or p_amount <= 0 then
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'payment_amount_invalid', 'payment_records', pr.id::text,
+      jsonb_build_object('expected', pr.amount_kobo, 'paid', p_amount)
+    );
+    return jsonb_build_object('status', 'amount_mismatch', 'order_id', pr.order_id);
+  end if;
+
   if pr.marketplace::text <> 'shopping'
      or pr.mode::text <> 'jajigo_collects'
      or not exists (
@@ -46,7 +55,7 @@ begin
     where id = pr.id;
 
     perform refund_to_wallet(
-      pr.customer_id, pr.amount_kobo, o.id, pr.id,
+      pr.customer_id, p_amount, o.id, pr.id,
       'unsupported_payment_scope',
       'Payment could not be applied to this marketplace order'
     );
@@ -54,22 +63,13 @@ begin
     insert into financial_audit_log (action, entity, entity_id, details)
     values (
       'payment_unsupported_scope_refunded', 'payment_records', pr.id::text,
-      jsonb_build_object('order_id', o.id, 'marketplace', pr.marketplace, 'mode', pr.mode)
+      jsonb_build_object('order_id', o.id, 'marketplace', pr.marketplace, 'mode', pr.mode, 'refunded_to_wallet', p_amount)
     );
 
     return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', pr.order_id);
   end if;
 
-  if p_amount is null or p_amount <= 0 or pr.amount_kobo <> p_amount then
-    if p_amount is null or p_amount <= 0 then
-      insert into financial_audit_log (action, entity, entity_id, details)
-      values (
-        'payment_amount_invalid', 'payment_records', pr.id::text,
-        jsonb_build_object('expected', pr.amount_kobo, 'paid', p_amount)
-      );
-      return jsonb_build_object('status', 'amount_mismatch', 'order_id', pr.order_id);
-    end if;
-
+  if pr.amount_kobo <> p_amount then
     update payment_records
     set status = 'refunded',
         verified_at = now(),
