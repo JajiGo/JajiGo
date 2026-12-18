@@ -34,7 +34,8 @@ jobs:
       - name: Report dependency security advisories
         run: |
           npm audit --json > /tmp/jajigo-npm-audit.json || true
-          node -e "const a=require('/tmp/jajigo-npm-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(name + ': ' + v.severity + '; range=' + v.range + '; fix=' + JSON.stringify(v.fixAvailable));"
+          npm ls zod --depth=0 || true
+          node -e "const a=require('/tmp/jajigo-npm-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(JSON.stringify({name,severity:v.severity,range:v.range,via:v.via,fixAvailable:v.fixAvailable}));"
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: npm run check:syntax
       - run: npm test
