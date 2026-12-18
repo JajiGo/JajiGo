@@ -19,6 +19,7 @@ It reports business wallets only. It does **not** reconcile customer wallet bala
 - Positive variance: the wallet holds more pending funds than the unsettled commission ledger supports.
 - Negative variance: the wallet holds less pending funds than the unsettled commission ledger supports.
 - `missing_business_wallet`: unsettled earnings exist but the business has no matching wallet row for its current owner.
+- `wallet_owner_mismatch`: pending funds remain in a wallet whose owner no longer matches the business owner.
 
 Amounts are integer kobo. Convert to naira only for display.
 
