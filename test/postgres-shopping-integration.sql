@@ -777,7 +777,7 @@ $manual_reject$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '81000000-0000-0000-0000-000000000007',
+  '81000000-0000-0000-0000-000000000008',
   '50000000-0000-0000-0000-000000000004',
   2000,'Test Bank','044','0123456789','Test Account'
 );
@@ -788,14 +788,14 @@ do $uncreated_transfer$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '81000000-0000-0000-0000-000000000007',
+    '81000000-0000-0000-0000-000000000008',
     '10000000-0000-0000-0000-000000000001',
-    'jajigo_wd_uncreated_000007','RCP_test_uncreated',null
+    'jajigo_wd_uncreated_000008','RCP_test_uncreated',null
   );
   result := public.release_uncreated_withdrawal_transfer(
-    '81000000-0000-0000-0000-000000000007',
+    '81000000-0000-0000-0000-000000000008',
     '10000000-0000-0000-0000-000000000001',
-    'jajigo_wd_uncreated_000007','Paystack insufficient balance; verify returned not found'
+    'jajigo_wd_uncreated_000008','Paystack insufficient balance; verify returned not found'
   );
   if result->>'status' <> 'funds_released' then raise exception 'uncreated transfer reservation was not released: %',result; end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
@@ -803,9 +803,9 @@ begin
   end if;
   begin
     perform public.release_uncreated_withdrawal_transfer(
-      '81000000-0000-0000-0000-000000000007',
+      '81000000-0000-0000-0000-000000000008',
       '10000000-0000-0000-0000-000000000001',
-      'jajigo_wd_uncreated_000007','Duplicate release'
+      'jajigo_wd_uncreated_000008','Duplicate release'
     );
     raise exception 'uncreated transfer reservation was released twice';
   exception when others then
