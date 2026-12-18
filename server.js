@@ -103,8 +103,22 @@ app.post('/api/auth/refresh', authLimiter, wrap(async (req, res) => {
 }));
 
 app.get('/api/me', requireAuth, wrap(async (req, res) => {
-  const { data: businesses } = await db.from('businesses').select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified, public_id').eq('owner_id', req.user.id);
-  res.json({ user: { id: req.user.id, email: req.user.email, full_name: req.user.full_name, phone: req.user.phone, role: req.user.role, public_id: req.user.public_id }, businesses: businesses || [] });
+  const { data: businesses, error } = await db.from('businesses')
+    .select('id, marketplace, name, verification, rejection_reason, on_site_service, id_verified, public_id, created_at')
+    .eq('owner_id', req.user.id)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  res.json({
+    user: {
+      id: req.user.id,
+      email: req.user.email,
+      full_name: req.user.full_name,
+      phone: req.user.phone,
+      role: req.user.role,
+      public_id: req.user.public_id
+    },
+    businesses: businesses || []
+  });
 }));
 
 // Register a Shopping seller OR a Services provider (separate records, separate approval)
@@ -118,7 +132,7 @@ const businessSchema = z.object({
   email: z.string().email().optional(),
   address: z.string().max(300).optional(),
   service_area: z.string().max(200).optional(),
-  opening_hours: z.record(z.any()).optional(),
+  opening_hours: z.record(z.string(), z.any()).optional(),
   offers_delivery: z.boolean().optional(),
   on_site_service: z.boolean().optional(),
 });
@@ -128,7 +142,7 @@ app.post('/api/businesses/register', requireAuth, wrap(async (req, res) => {
   if (b.marketplace === 'services' && !b.business_type_id && !b.custom_type) return res.status(400).json({ error: 'Please choose your type of service' });
   const { data, error } = await db.from('businesses')
     .insert({ ...b, owner_id: req.user.id, verification: 'pending' }).select('id, marketplace, name, verification').single();
-  if (error) return res.status(error.code === '23505' ? 409 : 500).json({ error: error.code === '23505' ? 'You already have a shop or service account. One account can only be one type.' : 'Could not register business' });
+  if (error) return res.status(error.code === '23505' ? 409 : 500).json({ error: error.code === '23505' ? 'A business with this owner and marketplace already exists. The multi-business database migration must be applied before adding another business of the same type.' : 'Could not register business' });
   if (req.user.role === 'customer') {
     await db.from('profiles').update({ role: b.marketplace === 'shopping' ? 'seller' : 'provider' }).eq('id', req.user.id);
   }

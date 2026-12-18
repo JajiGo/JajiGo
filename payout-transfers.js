@@ -1,0 +1,100 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+const KNOWN_STATUSES = new Set([
+  'pending', 'success', 'reversed', 'failed', 'otp',
+  'abandoned', 'blocked', 'rejected', 'received'
+]);
+const CONCLUSIVE_STATUSES = new Set([
+  'success', 'reversed', 'failed', 'abandoned', 'blocked', 'rejected'
+]);
+
+function asBuffer(rawBody) {
+  if (Buffer.isBuffer(rawBody)) return rawBody;
+  if (typeof rawBody === 'string') return Buffer.from(rawBody, 'utf8');
+  throw new TypeError('Paystack webhook raw body is required');
+}
+
+function safeHexEqual(expected, supplied) {
+  if (!/^[a-f0-9]{128}$/i.test(supplied || '')) return false;
+  const a = Buffer.from(expected, 'hex');
+  const b = Buffer.from(supplied, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Supports the current Paystack-Signature format and the legacy
+ * x-paystack-signature header. Always verify the original raw request bytes.
+ */
+function verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds = Math.floor(Date.now() / 1000) }) {
+  if (!secret || typeof secret !== 'string') return false;
+  if (!signature || typeof signature !== 'string') return false;
+  let body;
+  try { body = asBuffer(rawBody); } catch (_) { return false; }
+
+  if (signature.includes('t=') && signature.includes('v1=')) {
+    const fields = signature.split(',').map(x => x.trim());
+    const timestampField = fields.find(x => x.startsWith('t='));
+    const timestamp = timestampField && Number(timestampField.slice(2));
+    if (!Number.isInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
+    const signed = fields.filter(x => x.startsWith('v1=')).map(x => x.slice(3).split(':').pop());
+    const expected = crypto.createHmac('sha512', secret)
+      .update(String(timestamp) + '.').update(body).digest('hex');
+    return signed.some(value => safeHexEqual(expected, value));
+  }
+
+  const expected = crypto.createHmac('sha512', secret).update(body).digest('hex');
+  return safeHexEqual(expected, signature);
+}
+
+function normalizeTransferStatus(status) {
+  const value = String(status || '').toLowerCase();
+  return KNOWN_STATUSES.has(value) ? value : 'unknown';
+}
+
+function isConclusiveTransferStatus(status) {
+  return CONCLUSIVE_STATUSES.has(normalizeTransferStatus(status));
+}
+
+/**
+ * A transfer can mark a withdrawal paid only when the provider response
+ * proves the exact reference, amount, currency and destination account.
+ * A webhook event alone should first be followed by a provider verification.
+ */
+function assertVerifiedTransferMatchesWithdrawal(transfer, withdrawal) {
+  if (!transfer || !withdrawal) throw new Error('transfer_and_withdrawal_required');
+  if (normalizeTransferStatus(transfer.status) !== 'success') throw new Error('transfer_not_successful');
+  if (!withdrawal.transfer_reference || transfer.reference !== withdrawal.transfer_reference) {
+    throw new Error('transfer_reference_mismatch');
+  }
+  if (!Number.isSafeInteger(Number(withdrawal.amount_kobo)) ||
+      Number(transfer.amount) !== Number(withdrawal.amount_kobo)) {
+    throw new Error('transfer_amount_mismatch');
+  }
+  if (String(transfer.currency || '').toUpperCase() !== 'NGN') {
+    throw new Error('transfer_currency_mismatch');
+  }
+
+  const details = transfer.recipient && transfer.recipient.details;
+  if (!details || !withdrawal.account_number || !withdrawal.bank_code) {
+    throw new Error('transfer_recipient_details_missing');
+  }
+  const actualAccount = String(details.account_number || '').replace(/\D/g, '');
+  const expectedAccount = String(withdrawal.account_number).replace(/\D/g, '');
+  if (actualAccount !== expectedAccount || String(details.bank_code) !== String(withdrawal.bank_code)) {
+    throw new Error('transfer_recipient_mismatch');
+  }
+  if (withdrawal.transfer_recipient_code &&
+      transfer.recipient.recipient_code !== withdrawal.transfer_recipient_code) {
+    throw new Error('transfer_recipient_code_mismatch');
+  }
+  return true;
+}
+
+module.exports = {
+  verifyPaystackWebhookSignature,
+  normalizeTransferStatus,
+  isConclusiveTransferStatus,
+  assertVerifiedTransferMatchesWithdrawal
+};

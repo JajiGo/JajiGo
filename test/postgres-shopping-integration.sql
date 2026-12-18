@@ -1,0 +1,1047 @@
+\set ON_ERROR_STOP on
+\i test/fixtures/postgres-shopping-schema.sql
+\i migrations/20261216_harden_admin_withdrawal_decisions.sql
+\i migrations/20261215_fix_payment_settlement_lock_order.sql
+\i migrations/20261218_refund_underpaid_payments.sql
+\i migrations/20261218_pending_wallet_reconciliation_report.sql
+\i migrations/20261216_atomic_shopping_checkout.sql
+\i migrations/20261216_cancel_shopping_order_atomic.sql
+\i migrations/20261216_guard_paid_order_refund_reversal.sql
+\i migrations/20261216_atomic_shopping_checkout_credit.sql
+
+-- Seed one customer and two approved Shopping businesses.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000001');
+insert into businesses(id, owner_id, marketplace, name) values
+ ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','shopping','Shop One'),
+ ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','shopping','Shop Two');
+insert into platform_settings(key,value) values ('base_delivery_fee_kobo','250'::jsonb);
+insert into products(id,business_id,name,price_kobo,stock) values
+ ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','Rice',10000,10),
+ ('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','Beans',5000,8);
+insert into shopping_cart_items(customer_id,product_id,quantity) values
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',2),
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002',1);
+
+-- Two businesses produce two orders, but one atomic checkout.
+select public.create_shopping_checkout(
+ '10000000-0000-0000-0000-000000000001','delivery','Test delivery address',
+ null,null,'40000000-0000-0000-0000-000000000001'
+);
+do $$
+begin
+  if (select count(*) from orders) <> 2 then raise exception 'expected two business orders'; end if;
+  if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 8 then raise exception 'stock deduction failed'; end if;
+  if exists(select 1 from shopping_cart_items) then raise exception 'cart was not cleared'; end if;
+end $$;
+
+-- Same idempotency key must replay existing orders without a second stock deduction.
+select public.create_shopping_checkout(
+ '10000000-0000-0000-0000-000000000001','delivery','Test delivery address',
+ null,null,'40000000-0000-0000-0000-000000000001'
+);
+do $$
+begin
+  if (select count(*) from orders) <> 2 then raise exception 'idempotent replay created duplicate orders'; end if;
+  if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 8 then raise exception 'idempotent replay deducted stock twice'; end if;
+end $$;
+
+-- Customer cancellation restores stock in the same transaction.
+select public.cancel_shopping_order_atomic(
+ (select id from orders where business_id='20000000-0000-0000-0000-000000000001'),
+ '10000000-0000-0000-0000-000000000001',null,'pending','cancelled','customer test'
+);
+do $$
+begin
+  if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 10 then raise exception 'cancel did not restore stock'; end if;
+end $$;
+
+-- A late invalid line must roll back earlier stock deductions and preserve the cart.
+insert into shopping_cart_items(customer_id,product_id,quantity) values
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',1),
+ ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002',99);
+do $rollback$
+begin
+  begin
+    perform public.create_shopping_checkout(
+      '10000000-0000-0000-0000-000000000001','pickup',null,
+      null,null,'40000000-0000-0000-0000-000000000002'
+    );
+    raise exception 'expected invalid quantity failure';
+  exception when others then
+    if sqlerrm not like 'CHECKOUT_INVALID:%' then raise; end if;
+  end;
+  if (select stock from products where id='30000000-0000-0000-0000-000000000001') <> 10 then
+    raise exception 'failed checkout did not roll back earlier stock deduction';
+  end if;
+  if (select count(*) from shopping_cart_items) <> 2 then
+    raise exception 'failed checkout removed cart lines';
+  end if;
+  if (select count(*) from orders) <> 2 then
+    raise exception 'failed checkout left partial orders';
+  end if;
+  if exists(select 1 from shopping_checkout_requests where request_key='40000000-0000-0000-0000-000000000002') then
+    raise exception 'failed checkout retained idempotency request';
+  end if;
+end $rollback$;
+delete from shopping_cart_items;
+
+-- Wallet credit allocation across multiple shop orders is one atomic transaction.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001',null,0,9000);
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values
+ ('61000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pending','pickup',5000,5000,'unpaid'),
+ ('61000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pending','pickup',7000,7000,'unpaid');
+select public.apply_shopping_checkout_credit(
+ '10000000-0000-0000-0000-000000000001',
+ array['61000000-0000-0000-0000-000000000001'::uuid,'61000000-0000-0000-0000-000000000002'::uuid]
+);
+do $credit_check$
+begin
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 0 then
+    raise exception 'wallet balance was not allocated correctly';
+  end if;
+  if (select payment_status from orders where id='61000000-0000-0000-0000-000000000001') <> 'paid' then
+    raise exception 'fully credited order was not settled';
+  end if;
+  if (select credit_applied_kobo from orders where id='61000000-0000-0000-0000-000000000002') <> 4000 then
+    raise exception 'partial wallet credit was not allocated to second order';
+  end if;
+  if (select payment_status from orders where id='61000000-0000-0000-0000-000000000002') <> 'unpaid' then
+    raise exception 'partially credited order should remain unpaid for cash balance';
+  end if;
+  if (select pending_kobo from wallet_accounts where business_id='20000000-0000-0000-0000-000000000001') <> 4500 then
+    raise exception 'fully wallet-paid order did not create seller pending earnings';
+  end if;
+  if (select count(*) from commission_records where order_id='61000000-0000-0000-0000-000000000001') <> 1 then
+    raise exception 'fully wallet-paid order did not create commission record';
+  end if;
+end $credit_check$;
+
+-- Releasing a partial credit restores the balance atomically.
+select public.apply_shopping_checkout_credit(
+ '10000000-0000-0000-0000-000000000001',
+ array['61000000-0000-0000-0000-000000000002'::uuid], false
+);
+do $credit_release$
+begin
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 4000 then
+    raise exception 'released wallet credit was not restored';
+  end if;
+  if (select credit_applied_kobo from orders where id='61000000-0000-0000-0000-000000000002') <> 0 then
+    raise exception 'order credit was not released';
+  end if;
+end $credit_release$;
+
+-- If a later fully-credited order fails settlement, earlier wallet debits and settlements roll back.
+update wallet_accounts set available_kobo=15000 where id='50000000-0000-0000-0000-000000000002';
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values
+ ('62000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pending','pickup',5000,5000,'unpaid'),
+ ('62000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pending','pickup',7777,7777,'unpaid');
+do $credit_rollback$
+begin
+  begin
+    perform public.apply_shopping_checkout_credit(
+      '10000000-0000-0000-0000-000000000001',
+      array['62000000-0000-0000-0000-000000000001'::uuid,'62000000-0000-0000-0000-000000000002'::uuid]
+    );
+    raise exception 'expected settlement failure';
+  exception when others then
+    if sqlerrm <> 'TEST_SETTLEMENT_FAILURE' then raise; end if;
+  end;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 15000 then
+    raise exception 'failed multi-order credit changed wallet balance';
+  end if;
+  if exists(select 1 from orders where id in ('62000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000002') and (credit_applied_kobo <> 0 or payment_status <> 'unpaid')) then
+    raise exception 'failed multi-order credit left partial order settlement';
+  end if;
+  if (select pending_kobo from wallet_accounts where business_id='20000000-0000-0000-0000-000000000001') <> 4500 then
+    raise exception 'failed multi-order credit changed seller pending earnings';
+  end if;
+  if exists(select 1 from payment_records where order_id in ('62000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000002')) then
+    raise exception 'failed multi-order credit left payment records behind';
+  end if;
+end $credit_rollback$;
+
+-- Paid cancellation must roll back when seller pending earnings cannot be reversed.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','accepted','pickup',5000,5000,'paid');
+insert into order_items(order_id,product_id,name,unit_price_kobo,quantity)
+values ('60000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002','Beans',5000,1);
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002',5000,10,500,4500,'jajigo_collects',false,'60000000-0000-0000-0000-000000000001');
+do $$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000001',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','seller cancellation test'
+    );
+    raise exception 'expected refund reversal failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000001') <> 'accepted' then
+    raise exception 'failed refund did not roll back order status';
+  end if;
+  if (select count(*) from commission_records where id='70000000-0000-0000-0000-000000000001' and not voided) <> 1 then
+    raise exception 'failed refund voided commission record';
+  end if;
+end $$;
+
+
+-- Settled JajiGo earnings must not be refunded without a verified seller clawback.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',0,4500)
+on conflict (owner_id,business_id) do update
+set pending_kobo = 0, available_kobo = 4500;
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000002',
+        '20000000-0000-0000-0000-000000000002',5000,10,500,4500,
+        'jajigo_collects',true,'60000000-0000-0000-0000-000000000002');
+
+do $settled_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000002',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','settled earnings test'
+    );
+    raise exception 'expected settled earnings reversal failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%settled%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000002') <> 'accepted' then
+    raise exception 'settled earnings failure did not roll back order status';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000003') <> 4500 then
+    raise exception 'settled earnings failure changed seller available balance';
+  end if;
+  if (select count(*) from commission_records where id='70000000-0000-0000-0000-000000000002' and not voided) <> 1 then
+    raise exception 'settled earnings failure voided commission record';
+  end if;
+end
+$settled_refund_guard$;
+
+-- Provider-collected payments require provider refund confirmation; JajiGo must not mint wallet credit.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000003',
+        '20000000-0000-0000-0000-000000000002',5000,10,500,4500,
+        'provider_collects',false,'60000000-0000-0000-0000-000000000003');
+
+do $provider_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000003',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','provider refund test'
+    );
+    raise exception 'expected provider refund confirmation failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%provider-collected%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000003') <> 'accepted' then
+    raise exception 'provider refund failure did not roll back order status';
+  end if;
+  if (select count(*) from commission_records where id='70000000-0000-0000-0000-000000000003' and not voided) <> 1 then
+    raise exception 'provider refund failure voided commission record';
+  end if;
+end
+$provider_refund_guard$;
+
+
+-- A repeated successful Paystack webhook for an unsupported payment scope
+-- must not credit the customer's wallet more than once.
+update wallet_accounts
+set available_kobo = 0
+where id = '50000000-0000-0000-0000-000000000002';
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1200,1200,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('REFUND-RETRY-1','services',
+        '63000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000001',
+        1200,'initialized','jajigo_collects');
+
+do $refund_retry$
+declare
+  first_result jsonb;
+  retry_result jsonb;
+begin
+  first_result := public.settle_payment('REFUND-RETRY-1',1200,'test','{}'::jsonb);
+  retry_result := public.settle_payment('REFUND-RETRY-1',1200,'test','{}'::jsonb);
+
+  if first_result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'unsupported payment scope was not returned to wallet';
+  end if;
+  if retry_result->>'status' <> 'already_settled' then
+    raise exception 'repeated refund was not treated as already settled';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 1200 then
+    raise exception 'repeated webhook credited the customer wallet more than once';
+  end if;
+  if (select status from payment_records where reference='REFUND-RETRY-1') <> 'refunded' then
+    raise exception 'payment record did not retain refunded status';
+  end if;
+end
+$refund_retry$;
+
+-- Unsupported-scope payments also refund the actual verified charge, not the requested amount.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1000,1000,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('UNSUPPORTED-UNDERPAID-1','services',
+        '63000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        900,'initialized','jajigo_collects');
+
+do $unsupported_underpaid_refund$
+declare result jsonb;
+begin
+  result := public.settle_payment('UNSUPPORTED-UNDERPAID-1',600,'test','{"amount":600}'::jsonb);
+  if result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'unsupported underpayment was not refunded: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 1800 then
+    raise exception 'unsupported underpayment refunded the requested amount instead of actual charge';
+  end if;
+end
+$unsupported_underpaid_refund$;
+
+-- A verified underpayment must be refunded to the customer wallet, not stranded.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',2000,2000,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('UNDERPAID-REFUND-1','shopping',
+        '63000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        2000,'initialized','jajigo_collects');
+
+do $underpaid_refund$
+declare
+  first_result jsonb;
+  retry_result jsonb;
+begin
+  first_result := public.settle_payment('UNDERPAID-REFUND-1',1500,'test','{"amount":1500}'::jsonb);
+  retry_result := public.settle_payment('UNDERPAID-REFUND-1',1500,'test','{"amount":1500}'::jsonb);
+
+  if first_result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'verified underpayment was not refunded to wallet: %',first_result;
+  end if;
+  if retry_result->>'status' <> 'already_settled' then
+    raise exception 'underpayment refund retry was not idempotent: %',retry_result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 3300 then
+    raise exception 'underpayment did not credit the actual charged amount exactly once';
+  end if;
+  if (select status from payment_records where reference='UNDERPAID-REFUND-1') <> 'refunded' then
+    raise exception 'underpaid payment record was not marked refunded';
+  end if;
+  if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000002') then
+    raise exception 'underpaid order incorrectly created seller earnings';
+  end if;
+end
+$underpaid_refund$;
+
+
+-- Withdrawal decisions: a manual paid action is blocked without Paystack proof.
+-- Rejection restores the reserved balance once and is retry-safe.
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-000000000103',
+        '10000000-0000-0000-0000-000000000103',null,0,0);
+
+insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
+values ('80000000-0000-0000-0000-000000000001',
+        '50000000-0000-0000-0000-000000000103',2500,'pending');
+
+do $withdrawal_paid_guard$
+begin
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000103',
+      'paid',null
+    );
+    raise exception 'expected payout transfer guard';
+  exception when others then
+    if sqlerrm <> 'payout_transfer_required' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'pending' then
+    raise exception 'unverified payout changed withdrawal status';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 0 then
+    raise exception 'unverified payout changed reserved wallet funds';
+  end if;
+end
+$withdrawal_paid_guard$;
+
+select public.decide_withdrawal(
+  '80000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000103',
+  'reject','Bank details could not be verified'
+);
+
+do $withdrawal_reject_retry$
+begin
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000001') <> 'rejected' then
+    raise exception 'withdrawal rejection was not persisted';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'rejected withdrawal did not restore exact reserved balance';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000103' and kind='adjustment') <> 1 then
+    raise exception 'withdrawal rejection did not write exactly one ledger entry';
+  end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000103',
+      'reject','Retry rejection'
+    );
+    raise exception 'expected already-decided guard';
+  exception when others then
+    if sqlerrm <> 'already_decided' then raise; end if;
+  end;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'repeated rejection credited wallet twice';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000103' and kind='adjustment') <> 1 then
+    raise exception 'repeated rejection wrote a duplicate ledger entry';
+  end if;
+end
+$withdrawal_reject_retry$;
+
+-- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
+\i migrations/20261217_paystack_withdrawal_state_machine.sql
+\i migrations/20261217_verified_withdrawal_bank_details.sql
+
+do $internal_settlement_privileges$
+begin
+  if has_function_privilege('anon','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE')
+     or has_function_privilege('service_role','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE') then
+    raise exception 'internal wallet refund helper is directly executable by an API role';
+  end if;
+  if has_function_privilege('anon','public.apply_settlement(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.apply_settlement(uuid)','EXECUTE')
+     or has_function_privilege('service_role','public.apply_settlement(uuid)','EXECUTE') then
+    raise exception 'seller earnings settlement helper is directly executable by an API role';
+  end if;
+  if has_function_privilege('anon','public.settle_credit_order(uuid,uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.settle_credit_order(uuid,uuid)','EXECUTE')
+     or has_function_privilege('service_role','public.settle_credit_order(uuid,uuid)','EXECUTE') then
+    raise exception 'wallet-credit settlement helper is directly executable by an API role';
+  end if;
+  if has_function_privilege('anon','public.customer_wallet_id(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.customer_wallet_id(uuid)','EXECUTE')
+     or has_function_privilege('service_role','public.customer_wallet_id(uuid)','EXECUTE') then
+    raise exception 'internal customer wallet lookup helper is directly executable by an API role';
+  end if;
+  if has_function_privilege('anon','public.get_pending_wallet_reconciliation(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_pending_wallet_reconciliation(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_pending_wallet_reconciliation(uuid)','EXECUTE') then
+    raise exception 'wallet reconciliation report must be service-role-only';
+  end if;
+end
+$internal_settlement_privileges$;
+
+-- Seller withdrawal requests must persist the verified bank code.
+update wallet_accounts
+set pending_kobo=0,available_kobo=100000
+where owner_id='10000000-0000-0000-0000-000000000001'
+  and business_id='20000000-0000-0000-0000-000000000001';
+do $seller_wallet_exists$
+begin
+  if not exists(
+    select 1 from wallet_accounts
+    where owner_id='10000000-0000-0000-0000-000000000001'
+      and business_id='20000000-0000-0000-0000-000000000001'
+  ) then raise exception 'seller wallet fixture missing'; end if;
+end
+$seller_wallet_exists$;
+
+do $seller_bank_details$
+declare wid uuid;
+begin
+  begin
+    perform public.request_seller_withdrawal_for_business(
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      50000,'Test Bank',null,'0123456789','Test Account'
+    );
+    raise exception 'seller withdrawal without bank code should fail';
+  exception when others then
+    if sqlerrm <> 'bank_details_incomplete' then raise; end if;
+  end;
+
+  wid := public.request_seller_withdrawal_for_business(
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    50000,'Test Bank','044','0123456789','Test Account'
+  );
+  if (select bank_code from withdrawal_requests where id=wid) <> '044' then
+    raise exception 'seller withdrawal did not persist Paystack bank code';
+  end if;
+  if (select account_number from withdrawal_requests where id=wid) <> '0123456789' then
+    raise exception 'seller withdrawal did not persist verified account number';
+  end if;
+  if (select available_kobo from wallet_accounts where owner_id='10000000-0000-0000-0000-000000000001' and business_id='20000000-0000-0000-0000-000000000001') <> 50000 then
+    raise exception 'seller withdrawal did not reserve wallet funds';
+  end if;
+end
+$seller_bank_details$;
+
+
+-- Use a second customer so payout tests do not collide with the checkout wallet.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000002');
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000004',
+        '10000000-0000-0000-0000-000000000002',null,0,100000);
+
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000004',
+  25000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=75000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $prepare_success$
+declare result jsonb;
+begin
+  result := public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','RCP_test_success',null
+  );
+  if result->>'status' <> 'prepared' then raise exception 'first transfer preparation failed: %',result; end if;
+  result := public.set_withdrawal_transfer_state(
+    '81000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','otp','TRF_test_success'
+  );
+  if result->>'status' <> 'otp' then raise exception 'OTP state was not persisted: %',result; end if;
+  result := public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_success_000001','RCP_test_success',null
+  );
+  if result->>'status' <> 'already_prepared' then raise exception 'same transfer preparation was not idempotent: %',result; end if;
+end
+$prepare_success$;
+
+do $success_event$
+declare result jsonb;
+begin
+  result := public.record_paystack_withdrawal_event(
+    repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
+    25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
+  );
+  if result->>'status' <> 'success_verified' then raise exception 'verified success failed: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
+    25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
+  );
+  if result->>'status' <> 'duplicate_event' then raise exception 'duplicate event was not ignored: %',result; end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'paid' then
+    raise exception 'verified success did not mark withdrawal paid';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'success' then
+    raise exception 'verified transfer status was not saved';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'successful payout unexpectedly changed wallet balance';
+  end if;
+  if exists(select 1 from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') then
+    raise exception 'successful payout wrote a refund adjustment';
+  end if;
+end
+$success_event$;
+
+-- A verified failure returns a reservation once, even if another final event arrives.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000002',
+  '50000000-0000-0000-0000-000000000004',
+  30000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=45000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $failure_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000002',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_failure_000002','RCP_test_failure',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('b',64),'transfer.failed','jajigo_wd_failure_000002','failed',
+    30000,'NGN','RCP_test_failure','0123456789','044','TRF_test_failure','Bank rejected transfer'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'verified failure did not release funds: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('c',64),'transfer.failed','jajigo_wd_failure_000002','failed',
+    30000,'NGN','RCP_test_failure','0123456789','044','TRF_test_failure','Repeated failure'
+  );
+  if result->>'status' <> 'already_released' then raise exception 'second failure event released funds again: %',result; end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000002') <> 'rejected' then
+    raise exception 'failed transfer did not reject withdrawal';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'failed transfer did not restore exact reserved amount';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 1 then
+    raise exception 'failed transfer did not write exactly one refund ledger row';
+  end if;
+end
+$failure_event$;
+
+-- A transfer reversal after verified success restores funds exactly once.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000003',
+  '50000000-0000-0000-0000-000000000004',
+  10000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $reversal_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_reverse_000003','RCP_test_reverse',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('d',64),'transfer.success','jajigo_wd_reverse_000003','success',
+    10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse',null
+  );
+  if result->>'status' <> 'success_verified' then raise exception 'reversal setup success failed: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('e',64),'transfer.reversed','jajigo_wd_reverse_000003','reversed',
+    10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse','Transfer reversed'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'verified reversal did not restore funds: %',result; end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000003') <> 'rejected' then
+    raise exception 'reversed transfer did not move withdrawal out of paid state';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'reversal did not restore reserved funds';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 2 then
+    raise exception 'reversal did not add exactly one refund ledger row';
+  end if;
+end
+$reversal_event$;
+
+-- A mismatched amount and an in-flight manual rejection both fail closed.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000004',
+  '50000000-0000-0000-0000-000000000004',
+  5000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=70000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $mismatch_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000004',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_mismatch_000004','RCP_test_mismatch',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('f',64),'transfer.success','jajigo_wd_mismatch_000004','success',
+    5001,'NGN','RCP_test_mismatch','0123456789','044','TRF_test_mismatch',null
+  );
+  if result->>'status' <> 'verification_mismatch' then raise exception 'amount mismatch was not rejected: %',result; end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('2',64),'transfer.success','jajigo_wd_mismatch_000004','success',
+    null,'NGN','RCP_test_mismatch','0123456789','044','TRF_test_mismatch',null
+  );
+  if result->>'status' <> 'verification_mismatch' then raise exception 'null amount was not rejected: %',result; end if;
+  begin
+    perform public.decide_withdrawal(
+      '81000000-0000-0000-0000-000000000004',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Manual review'
+    );
+    raise exception 'manual rejection should be blocked while transfer is pending';
+  exception when others then
+    if sqlerrm <> 'transfer_in_progress' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000004') <> 'pending' then
+    raise exception 'blocked manual rejection changed withdrawal state';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 70000 then
+    raise exception 'mismatched transfer changed reserved wallet balance';
+  end if;
+end
+$mismatch_event$;
+
+
+-- Unknown provider states freeze the withdrawal; they must not release reserved money.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000005',
+  '50000000-0000-0000-0000-000000000004',
+  3000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=67000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $unknown_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000005',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_unknown_000005','RCP_test_unknown',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('1',64),'transfer.future','jajigo_wd_unknown_000005','unknown',
+    3000,'NGN','RCP_test_unknown','0123456789','044','TRF_test_unknown',null
+  );
+  if result->>'status' <> 'unknown_status' then raise exception 'unknown provider status was not frozen: %',result; end if;
+  begin
+    perform public.decide_withdrawal(
+      '81000000-0000-0000-0000-000000000005',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Manual review'
+    );
+    raise exception 'unknown transfer must not be manually rejected';
+  exception when others then
+    if sqlerrm <> 'transfer_in_progress' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'pending' then
+    raise exception 'unknown transfer changed withdrawal status';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'unknown' then
+    raise exception 'unknown transfer state was not persisted';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'unknown transfer released reserved funds';
+  end if;
+end
+$unknown_event$;
+
+
+
+-- Delayed webhook deliveries must not thaw an unknown transfer or regress OTP.
+do $unknown_stale_event$
+declare result jsonb;
+begin
+  result := public.record_paystack_withdrawal_event(
+    repeat('3',64),'transfer.pending','jajigo_wd_unknown_000005','pending',
+    3000,'NGN','RCP_test_unknown','0123456789','044','TRF_test_unknown',null
+  );
+  if result->>'status' <> 'unknown_state_frozen' then
+    raise exception 'stale webhook unexpectedly thawed unknown state: %',result;
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000005') <> 'unknown' then
+    raise exception 'stale webhook changed unknown transfer state';
+  end if;
+end
+$unknown_stale_event$;
+
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000007',
+  '50000000-0000-0000-0000-000000000004',
+  2000,'Test Bank','044','0123456789','Test Account'
+);
+
+do $otp_monotonic$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_monotonic_000007','RCP_test_monotonic',null
+  );
+  perform public.set_withdrawal_transfer_state(
+    '81000000-0000-0000-0000-000000000007',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_monotonic_000007','otp','TRF_test_monotonic'
+  );
+  begin
+    perform public.set_withdrawal_transfer_state(
+      '81000000-0000-0000-0000-000000000007',
+      '10000000-0000-0000-0000-000000000001',
+      'jajigo_wd_monotonic_000007','pending','TRF_test_monotonic'
+    );
+    raise exception 'OTP state must not regress to pending';
+  exception when others then
+    if sqlerrm <> 'transfer_state_regression' then raise; end if;
+  end;
+  result := public.record_paystack_withdrawal_event(
+    repeat('4',64),'transfer.pending','jajigo_wd_monotonic_000007','pending',
+    2000,'NGN','RCP_test_monotonic','0123456789','044','TRF_test_monotonic',null
+  );
+  if result->>'status' <> 'stale_non_final' then
+    raise exception 'stale pending webhook was not ignored: %',result;
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000007') <> 'otp' then
+    raise exception 'stale pending webhook regressed OTP state';
+  end if;
+end
+$otp_monotonic$;
+
+-- A manual rejection of a transfer that was never prepared refunds once and records the release.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000006',
+  '50000000-0000-0000-0000-000000000004',
+  4000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=63000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $manual_reject$
+declare result jsonb;
+begin
+  result := public.decide_withdrawal(
+    '81000000-0000-0000-0000-000000000006',
+    '10000000-0000-0000-0000-000000000001',
+    'reject','Beneficiary details need correction'
+  );
+  if result->>'status' <> 'reject' then raise exception 'manual rejection failed: %',result; end if;
+  if (select funds_released_at from withdrawal_requests where id='81000000-0000-0000-0000-000000000006') is null then
+    raise exception 'manual rejection did not record funds release';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'manual rejection did not restore the reserved amount';
+  end if;
+  begin
+    perform public.decide_withdrawal(
+      '81000000-0000-0000-0000-000000000006',
+      '10000000-0000-0000-0000-000000000001',
+      'reject','Duplicate rejection'
+    );
+    raise exception 'second manual rejection should fail';
+  exception when others then
+    if sqlerrm <> 'already_decided' then raise; end if;
+  end;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 3 then
+    raise exception 'manual rejection retry duplicated the wallet refund';
+  end if;
+end
+$manual_reject$;
+
+-- A definitive Paystack initiation rejection plus a verify-not-found result
+-- can release the reservation once; ambiguous failures cannot use this RPC.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000008',
+  '50000000-0000-0000-0000-000000000004',
+  2000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $uncreated_transfer$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000008',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_uncreated_000008','RCP_test_uncreated',null
+  );
+  result := public.release_uncreated_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000008',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_uncreated_000008','Paystack insufficient balance; verify returned not found'
+  );
+  if result->>'status' <> 'funds_released' then raise exception 'uncreated transfer reservation was not released: %',result; end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'uncreated transfer failure did not restore exact funds';
+  end if;
+  begin
+    perform public.release_uncreated_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000008',
+      '10000000-0000-0000-0000-000000000001',
+      'jajigo_wd_uncreated_000008','Duplicate release'
+    );
+    raise exception 'uncreated transfer reservation was released twice';
+  exception when others then
+    if sqlerrm <> 'withdrawal_not_payable' then raise; end if;
+  end;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 4 then
+    raise exception 'uncreated transfer retry duplicated the refund ledger';
+  end if;
+end
+$uncreated_transfer$;
+
+-- A partially refunded payment is terminal for settlement: duplicate
+-- verification must not create another seller credit or wallet refund.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000009') on conflict do nothing;
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',null,0,0);
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1000,1000,'unpaid');
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('PARTIAL-REFUND-TERMINAL-1','shopping',
+        '63000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',
+        1000,'partially_refunded','jajigo_collects');
+
+do $partial_refund_terminal$
+declare result jsonb;
+begin
+  result := public.settle_payment('PARTIAL-REFUND-TERMINAL-1',1000,'test','{}'::jsonb);
+  if result->>'status' <> 'already_settled' then
+    raise exception 'partially refunded payment was not treated as terminal: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000009') <> 0 then
+    raise exception 'partially refunded retry incorrectly credited customer wallet';
+  end if;
+  if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000009') then
+    raise exception 'partially refunded retry incorrectly credited seller';
+  end if;
+end
+$partial_refund_terminal$;
+
+
+-- Read-only pending wallet reconciliation: match exact ledgers, flag drift,
+-- and refuse non-admin callers without mutating any balance.
+insert into profiles(id,role) values
+ ('10000000-0000-0000-0000-000000000090','customer'),
+ ('10000000-0000-0000-0000-000000000091','customer'),
+ ('10000000-0000-0000-0000-000000000092','customer'),
+ ('10000000-0000-0000-0000-000000000093','customer'),
+ ('10000000-0000-0000-0000-000000000094','customer'),
+ ('10000000-0000-0000-0000-000000000099','admin')
+on conflict(id) do update set role=excluded.role;
+
+insert into businesses(id,owner_id,marketplace,name,verification) values
+ ('20000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','shopping','Reconciliation Match','approved'),
+ ('20000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','shopping','Reconciliation Drift','approved'),
+ ('20000000-0000-0000-0000-000000000092','10000000-0000-0000-0000-000000000092','shopping','Reconciliation Missing Wallet','approved'),
+ ('20000000-0000-0000-0000-000000000093','10000000-0000-0000-0000-000000000093','shopping','Reconciliation Former Owner Wallet','approved')
+on conflict(id) do nothing;
+
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','20000000-0000-0000-0000-000000000090',5000,0),
+ ('50000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','20000000-0000-0000-0000-000000000091',7000,0),
+ ('50000000-0000-0000-0000-000000000093','10000000-0000-0000-0000-000000000094','20000000-0000-0000-0000-000000000093',1000,0)
+on conflict(id) do nothing;
+
+insert into commission_records(business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
+values
+ ('20000000-0000-0000-0000-000000000090',5000,10,500,5000,'jajigo_collects',false,false),
+ ('20000000-0000-0000-0000-000000000091',5000,10,500,5000,'jajigo_collects',false,false),
+ ('20000000-0000-0000-0000-000000000092',3000,10,300,3000,'jajigo_collects',false,false);
+
+do $pending_wallet_reconciliation$
+declare
+  rows_found integer;
+  mismatch record;
+  missing record;
+begin
+  select count(*) into rows_found
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id in (
+    '20000000-0000-0000-0000-000000000090',
+    '20000000-0000-0000-0000-000000000091',
+    '20000000-0000-0000-0000-000000000092',
+    '20000000-0000-0000-0000-000000000093'
+  );
+  if rows_found <> 3 then
+    raise exception 'expected exactly three wallet reconciliation issues, got %',rows_found;
+  end if;
+
+  select * into mismatch
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id='20000000-0000-0000-0000-000000000091';
+  if mismatch.actual_pending_kobo <> 7000 or mismatch.expected_pending_kobo <> 5000
+     or mismatch.variance_kobo <> 2000 or mismatch.issue <> 'pending_balance_mismatch' then
+    raise exception 'pending wallet mismatch report is incorrect: %',row_to_json(mismatch);
+  end if;
+
+  select * into missing
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id='20000000-0000-0000-0000-000000000092';
+  if missing.wallet_id is not null or missing.actual_pending_kobo <> 0
+     or missing.expected_pending_kobo <> 3000 or missing.variance_kobo <> -3000
+     or missing.issue <> 'missing_business_wallet' then
+    raise exception 'missing business wallet report is incorrect: %',row_to_json(missing);
+  end if;
+
+  if exists (
+    select 1 from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+    where business_id='20000000-0000-0000-0000-000000000090'
+  ) then
+    raise exception 'balanced business wallet was reported as a mismatch';
+  end if;
+
+  if not exists (
+    select 1 from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+    where business_id='20000000-0000-0000-0000-000000000093'
+      and wallet_id='50000000-0000-0000-0000-000000000093'
+      and actual_pending_kobo=1000
+      and expected_pending_kobo=0
+      and issue='wallet_owner_mismatch'
+  ) then
+    raise exception 'pending funds in a former business-owner wallet were not flagged';
+  end if;
+
+  begin
+    perform * from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000090');
+    raise exception 'non-admin was allowed to run wallet reconciliation';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000091') <> 7000 then
+    raise exception 'read-only reconciliation modified a wallet balance';
+  end if;
+end
+$pending_wallet_reconciliation$;
+
+\echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
