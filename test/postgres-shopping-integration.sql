@@ -954,18 +954,22 @@ insert into profiles(id,role) values
  ('10000000-0000-0000-0000-000000000090','customer'),
  ('10000000-0000-0000-0000-000000000091','customer'),
  ('10000000-0000-0000-0000-000000000092','customer'),
+ ('10000000-0000-0000-0000-000000000093','customer'),
+ ('10000000-0000-0000-0000-000000000094','customer'),
  ('10000000-0000-0000-0000-000000000099','admin')
 on conflict(id) do update set role=excluded.role;
 
 insert into businesses(id,owner_id,marketplace,name,verification) values
  ('20000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','shopping','Reconciliation Match','approved'),
  ('20000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','shopping','Reconciliation Drift','approved'),
- ('20000000-0000-0000-0000-000000000092','10000000-0000-0000-0000-000000000092','shopping','Reconciliation Missing Wallet','approved')
+ ('20000000-0000-0000-0000-000000000092','10000000-0000-0000-0000-000000000092','shopping','Reconciliation Missing Wallet','approved'),
+ ('20000000-0000-0000-0000-000000000093','10000000-0000-0000-0000-000000000093','shopping','Reconciliation Former Owner Wallet','approved')
 on conflict(id) do nothing;
 
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
  ('50000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','20000000-0000-0000-0000-000000000090',5000,0),
- ('50000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','20000000-0000-0000-0000-000000000091',7000,0)
+ ('50000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','20000000-0000-0000-0000-000000000091',7000,0),
+ ('50000000-0000-0000-0000-000000000093','10000000-0000-0000-0000-000000000094','20000000-0000-0000-0000-000000000093',1000,0)
 on conflict(id) do nothing;
 
 insert into commission_records(business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
@@ -985,9 +989,10 @@ begin
   where business_id in (
     '20000000-0000-0000-0000-000000000090',
     '20000000-0000-0000-0000-000000000091',
-    '20000000-0000-0000-0000-000000000092'
+    '20000000-0000-0000-0000-000000000092',
+    '20000000-0000-0000-0000-000000000093'
   );
-  if rows_found <> 2 then
+  if rows_found <> 3 then
     raise exception 'expected exactly two wallet reconciliation issues, got %',rows_found;
   end if;
 
@@ -1013,6 +1018,17 @@ begin
     where business_id='20000000-0000-0000-0000-000000000090'
   ) then
     raise exception 'balanced business wallet was reported as a mismatch';
+  end if;
+
+  if not exists (
+    select 1 from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+    where business_id='20000000-0000-0000-0000-000000000093'
+      and wallet_id='50000000-0000-0000-0000-000000000093'
+      and actual_pending_kobo=1000
+      and expected_pending_kobo=0
+      and issue='wallet_owner_mismatch'
+  ) then
+    raise exception 'pending funds in a former business-owner wallet were not flagged';
   end if;
 
   begin
