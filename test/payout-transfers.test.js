@@ -202,3 +202,114 @@ test('transfer webhook verifies provider status before calling the database stat
     global.fetch = previousFetch;
   }
 });
+
+
+function adminPayoutHarness(db) {
+  const routes = new Map();
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers); },
+    post(path, ...handlers) { routes.set('POST ' + path, handlers); },
+    patch(path, ...handlers) { routes.set('PATCH ' + path, handlers); },
+    put(path, ...handlers) { routes.set('PUT ' + path, handlers); }
+  };
+  payments({
+    app, db,
+    requireAuth: (_req, _res, next) => next(),
+    requireRole: () => (_req, _res, next) => next(),
+    wrap: fn => fn,
+    validate: (schema, data) => schema.parse(data)
+  });
+  return routes;
+}
+
+function adminResponse() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+}
+
+test('admin can reconcile an existing Paystack transfer while new payouts are paused', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousFetch = global.fetch;
+  const fetchCalls = [];
+  const rpcCalls = [];
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  global.fetch = async (url, options) => {
+    fetchCalls.push({ url, options });
+    return {
+      ok: true,
+      async json() {
+        return {
+          status: true,
+          data: {
+            reference: 'jajigo_wd_recovery_12345678',
+            status: 'success',
+            amount: 25000,
+            currency: 'NGN',
+            transfer_code: 'TRF_recovery',
+            recipient: {
+              recipient_code: 'RCP_recovery',
+              details: { account_number: '0123456789', bank_code: '044' }
+            }
+          }
+        };
+      }
+    };
+  };
+  try {
+    const withdrawal = {
+      id: '81000000-0000-0000-0000-000000000099',
+      amount_kobo: 25000,
+      bank_name: 'Test Bank',
+      bank_code: '044',
+      account_number: '0123456789',
+      account_name: 'Verified Test Owner',
+      status: 'pending',
+      transfer_reference: 'jajigo_wd_recovery_12345678',
+      transfer_recipient_code: 'RCP_recovery',
+      transfer_code: 'TRF_recovery',
+      transfer_status: 'unknown',
+      funds_released_at: null
+    };
+    const db = {
+      from(table) {
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          maybeSingle() { return Promise.resolve({ data: table === 'withdrawal_requests' ? withdrawal : null, error: null }); }
+        };
+        return query;
+      },
+      async rpc(name, args) {
+        rpcCalls.push({ name, args });
+        return { data: { status: 'success_verified', withdrawal_id: withdrawal.id }, error: null };
+      }
+    };
+    const routes = adminPayoutHarness(db);
+    const reconcile = routes.get('POST /api/admin/withdrawals/:id/reconcile-transfer').at(-1);
+    const res = adminResponse();
+    await reconcile({ params: { id: withdrawal.id }, user: { id: 'admin-1' } }, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.status, 'success_verified');
+    assert.equal(fetchCalls.length, 1);
+    assert.match(fetchCalls[0].url, /\/transfer\/verify\/jajigo_wd_recovery_12345678$/);
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, 'record_paystack_withdrawal_event');
+    assert.equal(rpcCalls[0].args.p_event_type, 'admin.transfer.reconcile');
+
+    const initiate = routes.get('POST /api/admin/withdrawals/:id/initiate-transfer').at(-1);
+    await assert.rejects(
+      initiate({ params: { id: withdrawal.id }, user: { id: 'admin-1' } }, adminResponse()),
+      error => error.status === 503
+    );
+    assert.equal(fetchCalls.length, 1, 'paused initiation must not contact Paystack');
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
+  }
+});
