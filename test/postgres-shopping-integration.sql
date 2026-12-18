@@ -464,6 +464,11 @@ begin
      or has_function_privilege('service_role','public.customer_wallet_id(uuid)','EXECUTE') then
     raise exception 'internal customer wallet lookup helper is directly executable by an API role';
   end if;
+  if has_function_privilege('anon','public.get_pending_wallet_reconciliation(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_pending_wallet_reconciliation(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_pending_wallet_reconciliation(uuid)','EXECUTE') then
+    raise exception 'wallet reconciliation report must be service-role-only';
+  end if;
 end
 $internal_settlement_privileges$;
 
