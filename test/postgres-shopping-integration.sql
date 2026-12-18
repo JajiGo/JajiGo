@@ -2,6 +2,7 @@
 \i test/fixtures/postgres-shopping-schema.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
+\i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
@@ -302,6 +303,45 @@ begin
   end if;
 end
 $refund_retry$;
+
+-- A verified underpayment must be refunded to the customer wallet, not stranded.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',2000,2000,'unpaid');
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('UNDERPAID-REFUND-1','shopping',
+        '63000000-0000-0000-0000-000000000002',
+        '10000000-0000-0000-0000-000000000001',
+        2000,'initialized','jajigo_collects');
+
+do $underpaid_refund$
+declare
+  first_result jsonb;
+  retry_result jsonb;
+begin
+  first_result := public.settle_payment('UNDERPAID-REFUND-1',1500,'test','{"amount":1500}'::jsonb);
+  retry_result := public.settle_payment('UNDERPAID-REFUND-1',1500,'test','{"amount":1500}'::jsonb);
+
+  if first_result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'verified underpayment was not refunded to wallet: %',first_result;
+  end if;
+  if retry_result->>'status' <> 'already_settled' then
+    raise exception 'underpayment refund retry was not idempotent: %',retry_result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 2700 then
+    raise exception 'underpayment did not credit the actual charged amount exactly once';
+  end if;
+  if (select status from payment_records where reference='UNDERPAID-REFUND-1') <> 'refunded' then
+    raise exception 'underpaid payment record was not marked refunded';
+  end if;
+  if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000002') then
+    raise exception 'underpaid order incorrectly created seller earnings';
+  end if;
+end
+$underpaid_refund$;
 
 
 -- Withdrawal decisions: a manual paid action is blocked without Paystack proof.
