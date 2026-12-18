@@ -91,6 +91,6 @@ test('wallet reconciliation database function compares pending balance with unse
 test('admin UI exposes the read-only reconciliation report from commission review', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(html.includes('href=\"#/adminrecon\"'));
-  assert.ok(html.includes(\"api('/admin/wallet-reconciliation')\"));
+  assert.ok(html.includes("api('/admin/wallet-reconciliation')"));
   assert.ok(html.includes('It never changes money.'));
 });
