@@ -993,7 +993,7 @@ begin
     '20000000-0000-0000-0000-000000000093'
   );
   if rows_found <> 3 then
-    raise exception 'expected exactly two wallet reconciliation issues, got %',rows_found;
+    raise exception 'expected exactly three wallet reconciliation issues, got %',rows_found;
   end if;
 
   select * into mismatch
