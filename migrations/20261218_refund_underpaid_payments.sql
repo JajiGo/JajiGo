@@ -152,15 +152,21 @@ begin
 end
 $function$;
 
--- refund_to_wallet is an internal helper used by SECURITY DEFINER settlement
--- and cancellation functions. Do not expose it as a direct client RPC.
-do $refund_helper_acl$
+-- These helpers mutate financial state and are only called from
+-- SECURITY DEFINER server-side settlement functions. They are not client RPCs.
+do $internal_settlement_acl$
 begin
   if to_regprocedure('public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)') is not null then
     execute 'revoke all on function public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text) from public, anon, authenticated, service_role';
   end if;
+  if to_regprocedure('public.apply_settlement(uuid)') is not null then
+    execute 'revoke all on function public.apply_settlement(uuid) from public, anon, authenticated, service_role';
+  end if;
+  if to_regprocedure('public.settle_credit_order(uuid,uuid)') is not null then
+    execute 'revoke all on function public.settle_credit_order(uuid,uuid) from public, anon, authenticated, service_role';
+  end if;
 end
-$refund_helper_acl$;
+$internal_settlement_acl$;
 
 revoke all on function public.settle_payment(text, bigint, text, jsonb)
   from public, anon, authenticated;
