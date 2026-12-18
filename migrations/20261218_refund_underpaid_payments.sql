@@ -165,6 +165,9 @@ begin
   if to_regprocedure('public.settle_credit_order(uuid,uuid)') is not null then
     execute 'revoke all on function public.settle_credit_order(uuid,uuid) from public, anon, authenticated, service_role';
   end if;
+  if to_regprocedure('public.customer_wallet_id(uuid)') is not null then
+    execute 'revoke all on function public.customer_wallet_id(uuid) from public, anon, authenticated, service_role';
+  end if;
 end
 $internal_settlement_acl$;
 
