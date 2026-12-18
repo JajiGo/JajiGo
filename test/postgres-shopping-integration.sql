@@ -883,4 +883,37 @@ begin
 end
 $uncreated_transfer$;
 
+-- A partially refunded payment is terminal for settlement: duplicate
+-- verification must not create another seller credit or wallet refund.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000009') on conflict do nothing;
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',null,0,0);
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('63000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',
+        '20000000-0000-0000-0000-000000000001',
+        'pending','pickup',1000,1000,'unpaid');
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('PARTIAL-REFUND-TERMINAL-1','shopping',
+        '63000000-0000-0000-0000-000000000009',
+        '10000000-0000-0000-0000-000000000009',
+        1000,'partially_refunded','jajigo_collects');
+
+do $partial_refund_terminal$
+declare result jsonb;
+begin
+  result := public.settle_payment('PARTIAL-REFUND-TERMINAL-1',1000,'test','{}'::jsonb);
+  if result->>'status' <> 'already_settled' then
+    raise exception 'partially refunded payment was not treated as terminal: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000009') <> 0 then
+    raise exception 'partially refunded retry incorrectly credited customer wallet';
+  end if;
+  if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000009') then
+    raise exception 'partially refunded retry incorrectly credited seller';
+  end if;
+end
+$partial_refund_terminal$;
+
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
