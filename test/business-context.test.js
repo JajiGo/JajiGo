@@ -151,5 +151,5 @@ test('requires explicit selection when marketplace scope is omitted and owner ha
   const out = await run(shops, request({ user: { id: 'user-1' } }));
   assert.equal(out.res.statusCode, 409);
   assert.equal(out.res.body.error, 'BUSINESS_SELECTION_REQUIRED');
-  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2']);
+  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2', 'shop-3', 'service-1']);
 });
