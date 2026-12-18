@@ -52,7 +52,25 @@ begin
    and wa.owner_id = b.owner_id
   left join expected e on e.business_id = b.id
   where coalesce(wa.pending_kobo, 0) <> coalesce(e.expected_pending_kobo, 0)
-  order by b.name, b.id;
+
+  union all
+
+  -- Ownership changes must not leave pending funds stranded in a wallet
+  -- that belongs to a former owner of the same business.
+  select
+    b.id as business_id,
+    b.name as business_name,
+    b.owner_id,
+    wa.id as wallet_id,
+    wa.pending_kobo::bigint as actual_pending_kobo,
+    0::bigint as expected_pending_kobo,
+    wa.pending_kobo::bigint as variance_kobo,
+    'wallet_owner_mismatch'::text as issue
+  from businesses b
+  join wallet_accounts wa on wa.business_id = b.id
+  where wa.owner_id <> b.owner_id
+    and wa.pending_kobo <> 0
+  order by 2, 1, 8;
 end
 $function$;
 
