@@ -82,6 +82,15 @@ test('wallet reconciliation database function compares pending balance with unse
   assert.ok(migration.includes('pending_balance_mismatch'));
   assert.ok(migration.includes('missing_business_wallet'));
   assert.ok(migration.includes('revoke all on function public.get_pending_wallet_reconciliation'));
+  assert.ok(migration.includes('grant execute on function public.get_pending_wallet_reconciliation'));
+  assert.ok(migration.includes('to service_role'));
   assert.ok(!/update\s+wallet_accounts/i.test(migration));
   assert.ok(!/insert\s+into\s+wallet_transactions/i.test(migration));
+});
+
+test('admin UI exposes the read-only reconciliation report from commission review', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(html.includes('href=\"#/adminrecon\"'));
+  assert.ok(html.includes(\"api('/admin/wallet-reconciliation')\"));
+  assert.ok(html.includes('It never changes money.'));
 });
