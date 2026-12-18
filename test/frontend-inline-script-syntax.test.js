@@ -21,5 +21,6 @@ test('account switching clears stale business selection and dashboard state', ()
   assert.match(html, /const resetBusinessContext=\(\)=>\{[\s\S]*?localStorage\.removeItem\('j_business_id'\);GC\.clear\(\)\}/);
   assert.match(html, /function sess\(r\)\{const previousUserId=S\.u&&S\.u\.id;[\s\S]*?if\(previousUserId!==r\.user\.id\)resetBusinessContext\(\)/);
   assert.match(html, /out:\(\)=>\{S\.t=null;S\.u=null;localStorage\.clear\(\);resetBusinessContext\(\)/);
-  assert.match(html, /window\.addEventListener\('storage',[\s\S]*?previousUserId!==nextUserId\|\|!nextToken/);
+  assert.match(html, /window\.addEventListener\('storage',[\s\S]*?S\.t=nextToken;S\.u=nextUser/);
+  assert.match(html, /previousUserId!==nextUserId\|\|!nextToken\)\{resetBusinessContext\(\);location\.hash=nextToken\?'#\/home':'#\/me';GC\.clear\(\);route\(\)\}/);
 });
