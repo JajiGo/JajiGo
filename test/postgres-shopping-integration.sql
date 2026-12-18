@@ -458,6 +458,11 @@ begin
      or has_function_privilege('service_role','public.settle_credit_order(uuid,uuid)','EXECUTE') then
     raise exception 'wallet-credit settlement helper is directly executable by an API role';
   end if;
+  if has_function_privilege('anon','public.customer_wallet_id(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.customer_wallet_id(uuid)','EXECUTE')
+     or has_function_privilege('service_role','public.customer_wallet_id(uuid)','EXECUTE') then
+    raise exception 'internal customer wallet lookup helper is directly executable by an API role';
+  end if;
 end
 $internal_settlement_privileges$;
 
