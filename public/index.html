@@ -701,7 +701,7 @@ const rows=l.map(w=>{
   const ts=w.transfer_status||'not_started';
   const inFlight=['pending','otp','received','unknown'].includes(ts);
   let controls='';
-  if(w.status==='pending'){
+  if(['pending','approved'].includes(w.status)){
     if(ts==='not_started') controls=d.payouts_enabled
       ? '<button class="btn sm" data-a="wdstart" data-id="'+esc(w.id)+'">Start Paystack transfer</button>'
       : '<span class="mut">New payouts are paused. No transfer has been started.</span>';
@@ -709,7 +709,7 @@ const rows=l.map(w=>{
       ? '<input id="wdotp-'+esc(w.id)+'" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Paystack OTP" style="max-width:130px"><button class="btn sm" data-a="wdfinalize" data-id="'+esc(w.id)+'">Finalize OTP</button>'
       : '<span class="mut">OTP finalization is paused. You can still verify the transfer status.</span><button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
     else if(['pending','received','unknown'].includes(ts)) controls='<button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
-    if(!inFlight) controls+='<button class="btn sm warn" data-a="wdrej" data-id="'+esc(w.id)+'">Reject</button>';
+    if(w.status==='pending'&&!inFlight) controls+='<button class="btn sm warn" data-a="wdrej" data-id="'+esc(w.id)+'">Reject</button>';
     controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+controls+'</div>';
   }
   return '<div class="card"><div class="row"><b>'+naira(w.amount_kobo)+'</b>'+pill(w.status)+'</div>'+
