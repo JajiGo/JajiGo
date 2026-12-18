@@ -81,6 +81,7 @@ test('wallet reconciliation database function compares pending balance with unse
   assert.ok(migration.includes('not coalesce(cr.voided, false)'));
   assert.ok(migration.includes('pending_balance_mismatch'));
   assert.ok(migration.includes('missing_business_wallet'));
+  assert.ok(migration.includes('wallet_owner_mismatch'));
   assert.ok(migration.includes('revoke all on function public.get_pending_wallet_reconciliation'));
   assert.ok(migration.includes('grant execute on function public.get_pending_wallet_reconciliation'));
   assert.ok(migration.includes('to service_role'));
