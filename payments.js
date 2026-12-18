@@ -153,7 +153,27 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const d = await paystack('/transaction/verify/' + encodeURIComponent(reference));
     if (d.reference !== reference) throw fail(400, 'Reference mismatch');
     if (d.status === 'success') {
-      if (d.currency !== 'NGN') { await log(null, 'payment_wrong_currency', 'payment_records', reference, { currency: d.currency }); return { status: 'failed' }; }
+      if (String(d.currency || '').toUpperCase() !== 'NGN') {
+        // Do not credit a non-NGN amount into a naira wallet. Close the
+        // initialized record so customer self-checks stop retrying it, and
+        // preserve the provider response for manual finance reconciliation.
+        const { error: currencyError } = await db.from('payment_records')
+          .update({
+            status: 'failed',
+            verified_at: new Date().toISOString(),
+            channel: d.channel || null,
+            raw_response: d
+          })
+          .eq('reference', reference)
+          .eq('status', 'initialized');
+        if (currencyError) throw currencyError;
+        await log(null, 'payment_wrong_currency', 'payment_records', reference, {
+          currency: d.currency || null,
+          amount: d.amount ?? null,
+          requested_amount: d.requested_amount ?? null
+        });
+        return { status: 'failed' };
+      }
       // If Paystack adds its fee on top, data.amount is bigger than the order price. The order price we asked for
       // comes back as requested_amount. The customer must have paid at least that; underpayment is refused by the database.
       const charged = Number(d.amount);
