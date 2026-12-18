@@ -689,7 +689,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   // ---------- Admin: read-only pending wallet reconciliation ----------
-  app.get('/api/admin/wallet-reconciliation', requireAuth, requireRole('admin'), wrap(async (req, res) => {
+  app.get('/api/admin/wallet-reconciliation', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
     const { data, error } = await db.rpc('get_pending_wallet_reconciliation', {
       p_admin: req.user.id
     });
