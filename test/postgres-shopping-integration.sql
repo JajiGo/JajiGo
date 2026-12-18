@@ -441,6 +441,16 @@ $withdrawal_reject_retry$;
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 
+do $refund_helper_privileges$
+begin
+  if has_function_privilege('anon','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE')
+     or has_function_privilege('service_role','public.refund_to_wallet(uuid,bigint,uuid,uuid,text,text)','EXECUTE') then
+    raise exception 'internal wallet refund helper is directly executable by an API role';
+  end if;
+end
+$refund_helper_privileges$;
+
 -- Seller withdrawal requests must persist the verified bank code.
 update wallet_accounts
 set pending_kobo=0,available_kobo=100000
