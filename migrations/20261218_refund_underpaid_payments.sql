@@ -31,7 +31,7 @@ begin
   select * into pr from payment_records where reference = p_reference for update;
   if not found or pr.order_id <> v_order_id then raise exception 'payment reference changed'; end if;
 
-  if pr.status in ('success', 'refunded') then
+  if pr.status in ('success', 'refunded', 'partially_refunded') then
     return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
   end if;
 
