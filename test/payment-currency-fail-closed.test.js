@@ -101,3 +101,55 @@ test('a successful non-NGN Paystack charge is closed and audited without a naira
     global.fetch = previousFetch;
   }
 });
+
+
+test('partially refunded payments are reported accurately without re-settlement', async () => {
+  const previousFetch = global.fetch;
+  let fetchCalls = 0;
+  global.fetch = async () => { fetchCalls += 1; throw new Error('must not re-verify a terminal partial refund'); };
+  const routes = new Map();
+  const db = {
+    from(table) {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        maybeSingle() {
+          return Promise.resolve({
+            data: table === 'payment_records'
+              ? { reference: 'JG_partial_refund_test', status: 'partially_refunded', order_id: 'order-2' }
+              : null,
+            error: null
+          });
+        }
+      };
+      return query;
+    }
+  };
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers); },
+    post(path, ...handlers) { routes.set('POST ' + path, handlers); },
+    patch(path, ...handlers) { routes.set('PATCH ' + path, handlers); },
+    put(path, ...handlers) { routes.set('PUT ' + path, handlers); }
+  };
+  try {
+    payments({
+      app, db,
+      requireAuth: (_req, _res, next) => next(),
+      requireRole: () => (_req, _res, next) => next(),
+      wrap: fn => fn,
+      validate: (schema, data) => schema.parse(data)
+    });
+    const route = routes.get('GET /api/payments/verify/:reference').at(-1);
+    const res = {
+      statusCode: 200, body: null,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; return this; }
+    };
+    await route({ params: { reference: 'JG_partial_refund_test' }, user: { id: 'customer-2' } }, res);
+    assert.equal(res.body.status, 'partially_refunded');
+    assert.equal(res.body.order_id, 'order-2');
+    assert.equal(fetchCalls, 0);
+  } finally {
+    global.fetch = previousFetch;
+  }
+});
