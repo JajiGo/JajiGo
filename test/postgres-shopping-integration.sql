@@ -3,6 +3,7 @@
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261218_refund_underpaid_payments.sql
+\i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
@@ -940,5 +941,81 @@ begin
   end if;
 end
 $partial_refund_terminal$;
+
+
+-- Read-only pending wallet reconciliation: match exact ledgers, flag drift,
+-- and refuse non-admin callers without mutating any balance.
+insert into profiles(id,role) values
+ ('10000000-0000-0000-0000-000000000090','customer'),
+ ('10000000-0000-0000-0000-000000000091','customer'),
+ ('10000000-0000-0000-0000-000000000092','customer'),
+ ('10000000-0000-0000-0000-000000000099','admin')
+on conflict(id) do update set role=excluded.role;
+
+insert into businesses(id,owner_id,marketplace,name,verification) values
+ ('20000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','shopping','Reconciliation Match','approved'),
+ ('20000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','shopping','Reconciliation Drift','approved'),
+ ('20000000-0000-0000-0000-000000000092','10000000-0000-0000-0000-000000000092','shopping','Reconciliation Missing Wallet','approved')
+on conflict(id) do nothing;
+
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-000000000090','10000000-0000-0000-0000-000000000090','20000000-0000-0000-0000-000000000090',5000,0),
+ ('50000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091','20000000-0000-0000-0000-000000000091',7000,0)
+on conflict(id) do nothing;
+
+insert into commission_records(business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
+values
+ ('20000000-0000-0000-0000-000000000090',5000,10,500,5000,'jajigo_collects',false,false),
+ ('20000000-0000-0000-0000-000000000091',5000,10,500,5000,'jajigo_collects',false,false),
+ ('20000000-0000-0000-0000-000000000092',3000,10,300,3000,'jajigo_collects',false,false);
+
+do $pending_wallet_reconciliation$
+declare
+  rows_found integer;
+  mismatch record;
+  missing record;
+begin
+  select count(*) into rows_found
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099');
+  if rows_found <> 2 then
+    raise exception 'expected exactly two wallet reconciliation issues, got %',rows_found;
+  end if;
+
+  select * into mismatch
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id='20000000-0000-0000-0000-000000000091';
+  if mismatch.actual_pending_kobo <> 7000 or mismatch.expected_pending_kobo <> 5000
+     or mismatch.variance_kobo <> 2000 or mismatch.issue <> 'pending_balance_mismatch' then
+    raise exception 'pending wallet mismatch report is incorrect: %',row_to_json(mismatch);
+  end if;
+
+  select * into missing
+  from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where business_id='20000000-0000-0000-0000-000000000092';
+  if missing.wallet_id is not null or missing.actual_pending_kobo <> 0
+     or missing.expected_pending_kobo <> 3000 or missing.variance_kobo <> -3000
+     or missing.issue <> 'missing_business_wallet' then
+    raise exception 'missing business wallet report is incorrect: %',row_to_json(missing);
+  end if;
+
+  if exists (
+    select 1 from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+    where business_id='20000000-0000-0000-0000-000000000090'
+  ) then
+    raise exception 'balanced business wallet was reported as a mismatch';
+  end if;
+
+  begin
+    perform * from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000090');
+    raise exception 'non-admin was allowed to run wallet reconciliation';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000091') <> 7000 then
+    raise exception 'read-only reconciliation modified a wallet balance';
+  end if;
+end
+$pending_wallet_reconciliation$;
 
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
