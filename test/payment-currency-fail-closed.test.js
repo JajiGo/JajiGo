@@ -34,7 +34,7 @@ test('a successful non-NGN Paystack charge is closed and audited without a naira
       const filters = [];
       const query = {
         select() { return query; },
-        update(values) { updates.push({ table, values, filters: [...filters] }); return query; },
+        update(values) { updates.push({ table, values, filters }); return query; },
         insert(values) { audits.push({ table, values }); return query; },
         eq(column, value) { filters.push([column, value]); return query; },
         maybeSingle() {
