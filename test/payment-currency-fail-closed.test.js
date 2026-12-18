@@ -85,7 +85,8 @@ test('a successful non-NGN Paystack charge is closed and audited without a naira
       user: { id: 'customer-1' }
     }, res);
 
-    assert.equal(res.body.status, 'failed');
+    assert.equal(res.body.status, 'currency_mismatch');
+    assert.match(res.body.note, /manual review/);
     assert.equal(updates.length, 1);
     assert.equal(updates[0].table, 'payment_records');
     assert.equal(updates[0].values.status, 'failed');
