@@ -58,3 +58,11 @@ jobs:
           PGPASSWORD: jajigo_test_only
           PGDATABASE: jajigo_test
         run: bash test/postgres-withdrawal-concurrency.sh
+      - name: Execute concurrent payment settlement and duplicate refund tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: bash test/postgres-payment-refund-concurrency.sh
