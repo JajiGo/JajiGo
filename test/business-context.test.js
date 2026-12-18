@@ -48,6 +48,7 @@ function request({ user, businessId, body = {}, query = {} } = {}) {
 const shops = [
   { id: 'shop-1', owner_id: 'user-1', marketplace: 'shopping', name: 'Corner Shop', verification: 'approved' },
   { id: 'shop-2', owner_id: 'user-1', marketplace: 'shopping', name: 'Mini Mart', verification: 'pending' },
+  { id: 'shop-3', owner_id: 'user-1', marketplace: 'shopping', name: 'Third Shop', verification: 'approved' },
   { id: 'service-1', owner_id: 'user-1', marketplace: 'services', name: 'Barber', verification: 'approved' },
   { id: 'other-owner', owner_id: 'user-2', marketplace: 'shopping', name: 'Other Shop', verification: 'approved' }
 ];
@@ -82,7 +83,7 @@ test('requires explicit selection when multiple owned businesses match', async (
   const out = await run(shops, request({ user: { id: 'user-1' } }), { marketplace: 'shopping' });
   assert.equal(out.res.statusCode, 409);
   assert.equal(out.res.body.error, 'BUSINESS_SELECTION_REQUIRED');
-  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2']);
+  assert.deepEqual(out.res.body.businesses.map(x => x.id), ['shop-1', 'shop-2', 'shop-3']);
   assert.equal(out.calledNext, false);
 });
 
