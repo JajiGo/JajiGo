@@ -40,7 +40,7 @@ function createBusinessContext({ supabase, logger = console } = {}) {
 
         const { data, error } = await query
           .order('created_at', { ascending: true })
-          .limit(2);
+          .limit(100);
 
         if (error) {
           logger.error?.('[business-context] lookup failed', error);
