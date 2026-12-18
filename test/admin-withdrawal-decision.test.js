@@ -99,7 +99,8 @@ test('migration keeps withdrawal decision atomic and prevents duplicate wallet r
 
 test('admin UI does not offer manual payout completion while transfer integration is unavailable', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.ok(html.includes('Payouts paused until verified Paystack transfers are enabled.'));
+  assert.ok(html.includes('New payouts are paused. No transfer has been started.'));
+  assert.ok(html.includes('data-a="wdreconcile"'), 'existing transfers remain reconcilable while new payouts are paused');
   assert.ok(!html.includes('data-a="wdpay"'));
   assert.ok(!html.includes('wdpay:async'));
 });
