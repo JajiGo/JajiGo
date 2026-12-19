@@ -302,6 +302,14 @@ begin
   if (select status from payment_records where reference='REFUND-RETRY-1') <> 'refunded' then
     raise exception 'payment record did not retain refunded status';
   end if;
+  if (select count(*) from wallet_transactions wt
+      join payment_records pr on pr.id=wt.payment_id
+      where pr.reference='REFUND-RETRY-1'
+        and wt.kind='unsupported_payment_scope'
+        and wt.amount_kobo=1200
+        and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
+    raise exception 'unsupported-scope refund did not create exactly one matching wallet ledger entry';
+  end if;
 end
 $refund_retry$;
 
@@ -327,6 +335,14 @@ begin
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> 1800 then
     raise exception 'unsupported underpayment refunded the requested amount instead of actual charge';
+  end if;
+  if (select count(*) from wallet_transactions wt
+      join payment_records pr on pr.id=wt.payment_id
+      where pr.reference='UNSUPPORTED-UNDERPAID-1'
+        and wt.kind='unsupported_payment_scope'
+        and wt.amount_kobo=600
+        and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
+    raise exception 'unsupported underpayment did not record exactly the actual charge in the wallet ledger';
   end if;
 end
 $unsupported_underpaid_refund$;
@@ -363,6 +379,14 @@ begin
   end if;
   if (select status from payment_records where reference='UNDERPAID-REFUND-1') <> 'refunded' then
     raise exception 'underpaid payment record was not marked refunded';
+  end if;
+  if (select count(*) from wallet_transactions wt
+      join payment_records pr on pr.id=wt.payment_id
+      where pr.reference='UNDERPAID-REFUND-1'
+        and wt.kind='payment_amount_mismatch'
+        and wt.amount_kobo=1500
+        and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
+    raise exception 'underpaid payment did not create exactly one matching actual-amount ledger entry';
   end if;
   if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000002') then
     raise exception 'underpaid order incorrectly created seller earnings';
