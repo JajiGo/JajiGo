@@ -186,13 +186,35 @@ $$;
 create or replace function public.refund_to_wallet(
   p_customer_id uuid, p_amount bigint, p_order_id uuid, p_payment_id uuid,
   p_kind text, p_note text
-) returns void language plpgsql as $$
+) returns void language plpgsql as $
+declare
+  v_wallet_id uuid;
 begin
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'refund amount must be positive';
+  end if;
+
+  -- Lock the exact customer wallet so balance and ledger movement are atomic.
+  select id into v_wallet_id
+  from public.wallet_accounts
+  where owner_id = p_customer_id and business_id is null
+  for update;
+
+  if not found then
+    raise exception 'customer wallet not found';
+  end if;
+
   update public.wallet_accounts
   set available_kobo = available_kobo + p_amount
-  where owner_id = p_customer_id and business_id is null;
+  where id = v_wallet_id;
+
+  insert into public.wallet_transactions (
+    wallet_id, payment_id, kind, amount_kobo, note
+  ) values (
+    v_wallet_id, p_payment_id, p_kind, p_amount, p_note
+  );
 end;
-$$;
+$;
 
 
 create or replace function public.apply_settlement(p_payment uuid)
