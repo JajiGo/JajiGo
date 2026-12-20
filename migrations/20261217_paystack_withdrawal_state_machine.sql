@@ -517,6 +517,103 @@ begin
 end
 $function$;
 
+-- Attach verified provider evidence to a historical paid withdrawal whose
+-- original admin action predated stored Paystack references. This never moves
+-- money or changes the historical paid status.
+create or replace function public.record_legacy_paid_withdrawal_verification(
+  p_id uuid,
+  p_admin uuid,
+  p_reference text,
+  p_recipient_code text,
+  p_transfer_code text,
+  p_amount_kobo bigint,
+  p_currency text,
+  p_account_number text,
+  p_bank_code text,
+  p_transfer_status text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  wr public.withdrawal_requests;
+begin
+  if p_admin is null then raise exception 'admin_required'; end if;
+  if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}  from public,anon,authenticated;
+grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
+  to service_role;
+revoke all on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
+  to service_role;
+revoke all on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
+  to service_role;
+revoke all on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
+  from public,anon,authenticated;
+grant execute on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
+  to service_role;
+revoke all on function public.decide_withdrawal(uuid,uuid,text,text)
+  from public,anon,authenticated;
+grant execute on function public.decide_withdrawal(uuid,uuid,text,text)
+  to service_role;
+
+commit;
+ then
+    raise exception 'invalid_transfer_reference';
+  end if;
+  if nullif(btrim(p_recipient_code),'') is null then raise exception 'recipient_required'; end if;
+  if lower(coalesce(p_transfer_status,'')) <> 'success' then
+    raise exception 'legacy_transfer_not_successful';
+  end if;
+
+  select * into wr
+  from public.withdrawal_requests
+  where id=p_id
+  for update;
+  if not found then raise exception 'withdrawal_not_found'; end if;
+  if wr.status <> 'paid' or wr.transfer_status <> 'unknown'
+     or wr.transfer_reference is not null then
+    raise exception 'not_eligible_for_legacy_reconciliation';
+  end if;
+  if p_amount_kobo is null or p_amount_kobo <> wr.amount_kobo
+     or upper(coalesce(p_currency,'')) <> 'NGN'
+     or p_account_number is distinct from wr.account_number
+     or p_bank_code is distinct from wr.bank_code then
+    raise exception 'legacy_transfer_verification_mismatch';
+  end if;
+
+  update public.withdrawal_requests
+  set transfer_reference=p_reference,
+      transfer_recipient_code=p_recipient_code,
+      transfer_code=nullif(p_transfer_code,''),
+      transfer_status='success',
+      transfer_verified_at=now(),
+      transfer_admin_id=p_admin,
+      transfer_failure_reason=null
+  where id=p_id;
+
+  insert into public.financial_audit_log(actor_id,action,entity,entity_id,details)
+  values(
+    p_admin,'legacy_withdrawal_transfer_verified','withdrawal_requests',p_id::text,
+    jsonb_build_object(
+      'amount_kobo',wr.amount_kobo,
+      'reference',p_reference,
+      'recipient_code',p_recipient_code,
+      'evidence_status','success'
+    )
+  );
+
+  return jsonb_build_object('status','legacy_transfer_verified','withdrawal_id',p_id);
+end
+$function$;
+
+revoke all on function public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)
+  from public,anon,authenticated;
+grant execute on function public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)
+  to service_role;
 revoke all on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
   from public,anon,authenticated;
 grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
