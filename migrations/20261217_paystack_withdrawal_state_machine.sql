@@ -540,28 +540,7 @@ declare
   wr public.withdrawal_requests;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
-  if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}  from public,anon,authenticated;
-grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
-  to service_role;
-revoke all on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
-  from public,anon,authenticated,service_role;
-grant execute on function public.set_withdrawal_transfer_state(uuid,uuid,text,text,text)
-  to service_role;
-revoke all on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
-  from public,anon,authenticated,service_role;
-grant execute on function public.release_uncreated_withdrawal_transfer(uuid,uuid,text,text)
-  to service_role;
-revoke all on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
-  from public,anon,authenticated;
-grant execute on function public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)
-  to service_role;
-revoke all on function public.decide_withdrawal(uuid,uuid,text,text)
-  from public,anon,authenticated;
-grant execute on function public.decide_withdrawal(uuid,uuid,text,text)
-  to service_role;
-
-commit;
- then
+  if p_reference is null or p_reference !~ '^[A-Za-z0-9_-]{8,100}$' then
     raise exception 'invalid_transfer_reference';
   end if;
   if nullif(btrim(p_recipient_code),'') is null then raise exception 'recipient_required'; end if;
@@ -614,6 +593,7 @@ revoke all on function public.record_legacy_paid_withdrawal_verification(uuid,uu
   from public,anon,authenticated;
 grant execute on function public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)
   to service_role;
+
 revoke all on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
   from public,anon,authenticated;
 grant execute on function public.prepare_withdrawal_transfer(uuid,uuid,text,text,text)
