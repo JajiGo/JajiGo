@@ -71,6 +71,32 @@ test('pending wallet reconciliation is admin-protected and read-only', async () 
   }]);
 });
 
+test('available reconciliation endpoint is admin-protected, read-only and calls its dedicated database report', async () => {
+  const rows = [{ wallet_id: '50000000-0000-4000-8000-000000000002', actual_available_kobo: 12000, ledger_available_kobo: 10000, variance_kobo: 2000, unclassified_ledger_rows: 0, issue: 'available_balance_mismatch' }];
+  const h = harness({ data: rows, error: null });
+  assert.ok(h.roleChecks.includes('admin'));
+  const route = h.routes.get('GET /api/admin/wallet-available-reconciliation').at(-1);
+  const res = response();
+  await route({ user: { id: '10000000-0000-4000-8000-000000000099' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.mismatches, rows);
+  assert.equal(res.body.read_only, true);
+  assert.equal(h.rpcCalls[0].name, 'get_available_wallet_reconciliation');
+});
+
+test('available reconciliation SQL classifies adjustments conservatively and never mutates money', () => {
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261220_available_wallet_reconciliation_report.sql'), 'utf8');
+  assert.ok(migration.includes('get_available_wallet_reconciliation'));
+  assert.ok(migration.includes("'earning_released', 'withdrawal', 'credit_spent', 'credit_restored'"));
+  assert.ok(migration.includes("wt.kind = 'adjustment'"));
+  assert.ok(migration.includes('unclassified_ledger_rows'));
+  assert.ok(migration.includes('wallet_owner_mismatch'));
+  assert.ok(migration.includes('revoke all on function public.get_available_wallet_reconciliation'));
+  assert.ok(migration.includes('grant execute on function public.get_available_wallet_reconciliation'));
+  assert.ok(!/update\s+wallet_accounts/i.test(migration));
+  assert.ok(!/insert\s+into\s+wallet_transactions/i.test(migration));
+});
+
 test('wallet reconciliation database function compares pending balance with unsettled non-voided earnings and never mutates wallets', () => {
   const migration = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '20261218_pending_wallet_reconciliation_report.sql'),
