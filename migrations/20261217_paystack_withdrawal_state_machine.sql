@@ -560,12 +560,14 @@ begin
   if p_amount_kobo is null or p_amount_kobo <> wr.amount_kobo
      or upper(coalesce(p_currency,'')) <> 'NGN'
      or p_account_number is distinct from wr.account_number
-     or p_bank_code is distinct from wr.bank_code then
+     or nullif(btrim(p_bank_code),'') is null
+     or (wr.bank_code is not null and p_bank_code is distinct from wr.bank_code) then
     raise exception 'legacy_transfer_verification_mismatch';
   end if;
 
   update public.withdrawal_requests
-  set transfer_reference=p_reference,
+  set bank_code=coalesce(bank_code,p_bank_code),
+      transfer_reference=p_reference,
       transfer_recipient_code=p_recipient_code,
       transfer_code=nullif(p_transfer_code,''),
       transfer_status='success',
