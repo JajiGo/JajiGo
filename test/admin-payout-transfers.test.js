@@ -53,6 +53,9 @@ function makeHarness({ withdrawal = baseWithdrawal(), payoutsEnabled = true, rpc
         if (['pending','otp','received','unknown'].includes(args.p_transfer_status)) return { data: { status: 'non_final' }, error: null };
         return { data: { status: 'success_verified' }, error: null };
       }
+      if (name === 'record_legacy_paid_withdrawal_verification') {
+        return { data: { status: 'legacy_transfer_verified', withdrawal_id: args.p_id }, error: null };
+      }
       return { data: null, error: null };
     }
   };
