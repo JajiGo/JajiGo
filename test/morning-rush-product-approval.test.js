@@ -31,7 +31,7 @@ function harness(product) {
         },
         then(resolve, reject) {
           const rows = table === 'businesses'
-            ? [{ id: 'shop-a', owner_id: 'owner-1', marketplace: 'shopping', morning_rush_approved: true }]
+            ? [{ id: '00000000-0000-4000-8000-000000000001', owner_id: 'owner-1', marketplace: 'shopping', morning_rush_approved: true }]
             : [];
           return Promise.resolve({ data: rows.filter(row => filters.every(([k, v]) => row[k] === v)), error: null }).then(resolve, reject);
         }
@@ -60,7 +60,7 @@ function harness(product) {
 function req(enabled) {
   return {
     user: { id: 'owner-1' }, body: { is_morning_rush: enabled }, query: {},
-    params: { id: 'product-a' }, get: () => 'shop-a'
+    params: { id: '00000000-0000-4000-8000-000000000002' }, get: () => '00000000-0000-4000-8000-000000000001'
   };
 }
 function res() {
@@ -68,7 +68,7 @@ function res() {
 }
 
 test('disabling Morning Rush never grants admin product approval', async () => {
-  const { route, calls } = harness({ id: 'product-a', business_id: 'shop-a' });
+  const { route, calls } = harness({ id: '00000000-0000-4000-8000-000000000002', business_id: '00000000-0000-4000-8000-000000000001' });
   const response = res();
   await route(req(false), response);
   assert.deepEqual(calls[0].patch, { is_morning_rush: false, morning_rush_status: null });
@@ -77,7 +77,7 @@ test('disabling Morning Rush never grants admin product approval', async () => {
 });
 
 test('enabling Morning Rush still sends the product for admin approval', async () => {
-  const { route, calls } = harness({ id: 'product-a', business_id: 'shop-a' });
+  const { route, calls } = harness({ id: '00000000-0000-4000-8000-000000000002', business_id: '00000000-0000-4000-8000-000000000001' });
   await route(req(true), res());
   assert.deepEqual(calls[0].patch, {
     is_morning_rush: true, morning_rush_status: 'pending', is_approved: false
