@@ -25,7 +25,9 @@ create table public.businesses (
   owner_id uuid not null,
   marketplace public.marketplace not null,
   name text not null,
-  verification public.verify_status not null default 'approved'
+  verification public.verify_status not null default 'approved',
+  constraint one_business_per_owner unique (owner_id),
+  constraint businesses_owner_id_marketplace_key unique (owner_id, marketplace)
 );
 create table public.products (
   id uuid primary key default gen_random_uuid(),
