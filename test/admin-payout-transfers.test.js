@@ -260,6 +260,7 @@ test('legacy paid withdrawal can attach only verified Paystack evidence without 
   try {
     const withdrawal = {
       ...baseWithdrawal(),
+      bank_code: null,
       status: 'paid',
       transfer_status: 'unknown'
     };
@@ -281,6 +282,7 @@ test('legacy paid withdrawal can attach only verified Paystack evidence without 
     assert.equal(call.args.p_currency, 'NGN');
     assert.equal(call.args.p_account_number, '0123456789');
     assert.equal(call.args.p_bank_code, '044');
+    assert.equal(mock.calls.some(x => x.url.startsWith('https://api.paystack.co/bank?')), true);
     assert.equal(call.args.p_transfer_status, 'success');
   } finally {
     mock.restore();
@@ -296,6 +298,7 @@ test('legacy paid withdrawal refuses mismatched Paystack evidence without callin
   try {
     const withdrawal = {
       ...baseWithdrawal(),
+      bank_code: null,
       status: 'paid',
       transfer_status: 'unknown'
     };
