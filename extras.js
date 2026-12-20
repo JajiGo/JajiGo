@@ -133,7 +133,10 @@ module.exports = function extras({ app, db, requireAuth, requireRole, wrap, vali
     const s = await myShop(req);
     if (!s.morning_rush_approved) throw fail(403, 'You are not approved for Morning Rush yet');
     // marking as breakfast hides the product until an admin approves the breakfast listing
-    const patch = b.is_morning_rush ? { is_morning_rush: true, morning_rush_status: 'pending', is_approved: false } : { is_morning_rush: false, morning_rush_status: null, is_approved: true };
+    // Disabling Morning Rush must not grant product approval. Approval is an independent admin decision.
+    const patch = b.is_morning_rush
+      ? { is_morning_rush: true, morning_rush_status: 'pending', is_approved: false }
+      : { is_morning_rush: false, morning_rush_status: null };
     const { data } = await db.from('products').update(patch).eq('id', uuid(req.params.id)).eq('business_id', s.id).select('id').maybeSingle();
     if (!data) throw fail(404, 'Product not found');
     res.json({ ok: true });
