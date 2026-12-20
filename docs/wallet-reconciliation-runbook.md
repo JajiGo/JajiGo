@@ -33,6 +33,14 @@ Amounts are integer kobo. Convert to naira only for display.
 
 The report never moves money, creates wallets, inserts ledger rows, or changes commission state. A clean report is evidence only for pending business earnings; it is not proof that available balances or customer refunds reconcile.
 
+## Available-balance reconciliation
+
+The separate read-only admin endpoint is **GET /api/admin/wallet-available-reconciliation**. It compares each customer and business wallet's `available_kobo` with classified available-impact ledger entries. The report deliberately excludes `earning_pending` because it changes pending funds, not available funds. It includes released earnings, withdrawals, wallet-credit movements, and recognized refund entries.
+
+Some historical `adjustment` rows have been used for two different purposes. Rows whose notes clearly identify withdrawal rejection or a Paystack transfer that could not be completed are treated as available-balance returns. Notes that identify pending-earning/commission reversals are excluded from available totals. Any adjustment whose note does not fit a recognized pattern, and any unknown ledger kind, is surfaced as `unclassified_ledger_rows` for manual review. Do not treat a report as clean while these rows exist. This conservative classification avoids silently turning ambiguous history into a false balance variance or a false pass.
+
+`variance_kobo = actual_available_kobo - ledger_available_kobo`. A non-zero variance needs investigation. `wallet_owner_mismatch` and `business_missing` indicate ownership/data-integrity problems and must not be repaired by simply changing a wallet owner. Inspect the original order/payment, ledger note, refund, credit, and withdrawal evidence before proposing a repair. The report does not mutate balances or ledger rows.
+
 ## Multi-business earnings release ownership
 
 When a shopping order is delivered, the release trigger must credit only the wallet
