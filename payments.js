@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
-const { verifyPaystackWebhookSignature, normalizeTransferStatus } = require('./payout-transfers');
+const { verifyPaystackWebhookSignature, normalizeTransferStatus, assertVerifiedTransferMatchesWithdrawal } = require('./payout-transfers');
 
 module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate, payoutsEnabled = false }) {
   const KEY = process.env.PAYSTACK_SECRET_KEY;                    // secret: only ever on the server
@@ -538,12 +538,48 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   app.post('/api/admin/withdrawals/:id/reconcile-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
     // Reconciliation is read/verify-only against Paystack. Keep it available
-    // while new transfer initiation is paused so an in-flight payout can still
-    // be safely resolved and its wallet reservation recovered when necessary.
+    // while new transfer initiation is paused so in-flight and legacy payouts
+    // can be safely resolved without initiating a transfer or moving funds.
     if (!KEY) throw fail(503, 'Paystack verification is not configured on this server.');
+    const body = validate(z.object({
+      reference: z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional()
+    }), req.body || {});
     const withdrawal = await loadAdminWithdrawal(uuid(req.params.id));
-    if (!withdrawal.transfer_reference || !withdrawal.transfer_recipient_code) {
-      throw fail(409, 'No prepared Paystack transfer exists for this withdrawal.');
+
+    // Historical rows were sometimes marked paid without storing a provider
+    // reference. An admin may supply a candidate reference from Paystack; the
+    // server verifies the provider object and exact beneficiary before
+    // attaching evidence. The wallet and paid status are never changed here.
+    if (!withdrawal.transfer_reference) {
+      if (withdrawal.status !== 'paid' || withdrawal.transfer_status !== 'unknown' || !body.reference) {
+        throw fail(409, 'A legacy paid withdrawal requires its Paystack reference for evidence reconciliation.');
+      }
+      const transfer = await verifyTransfer(body.reference);
+      assertVerifiedTransferMatchesWithdrawal(transfer, {
+        ...withdrawal,
+        transfer_reference: body.reference
+      });
+      const recipient = transfer.recipient || {};
+      const details = recipient.details || {};
+      if (!recipient.recipient_code) throw fail(409, 'Verified Paystack recipient code is missing.');
+      const { data, error } = await db.rpc('record_legacy_paid_withdrawal_verification', {
+        p_id: withdrawal.id,
+        p_admin: req.user.id,
+        p_reference: body.reference,
+        p_recipient_code: recipient.recipient_code,
+        p_transfer_code: transfer.transfer_code || null,
+        p_amount_kobo: Number(transfer.amount),
+        p_currency: String(transfer.currency || '').toUpperCase(),
+        p_account_number: String(details.account_number || '').replace(/\\D/g, ''),
+        p_bank_code: String(details.bank_code || ''),
+        p_transfer_status: String(transfer.status || '')
+      });
+      if (error) throw error;
+      return res.json({ ok: true, reference: body.reference, ...(data || {}) });
+    }
+
+    if (!withdrawal.transfer_recipient_code) {
+      throw fail(409, 'Prepared transfer is missing its saved Paystack recipient. Manual reconciliation is required.');
     }
     const transfer = await verifyTransfer(withdrawal.transfer_reference);
     const result = await recordVerifiedTransfer(transfer, withdrawal, req.user.id, 'admin.transfer.reconcile');
