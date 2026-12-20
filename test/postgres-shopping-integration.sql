@@ -1,5 +1,16 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
+
+-- The multi-business migration revokes the legacy withdrawal RPC. The base
+-- fixture does not need its implementation, but defines the old signature so
+-- the migration's privilege change is exercised as it is in production.
+create or replace function public.request_seller_withdrawal(
+  p_user uuid, p_amount bigint, p_bank_name text, p_acct text, p_acct_name text
+) returns uuid language sql as $fixture_stub$
+  select null::uuid
+$fixture_stub$;
+
+\i migrations/20261215_enable_multiple_businesses_per_owner.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261218_refund_underpaid_payments.sql
@@ -1067,5 +1078,144 @@ begin
   end if;
 end
 $pending_wallet_reconciliation$;
+
+
+-- Multi-business earnings release must credit only the current owner's wallet.
+insert into profiles(id) values
+ ('10000000-0000-0000-0000-000000000098'),
+ ('10000000-0000-0000-0000-000000000099')
+on conflict do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000098',
+  '10000000-0000-0000-0000-000000000099','shopping','Ownership Transfer Shop');
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-000000000098',
+  '10000000-0000-0000-0000-000000000098',
+  '20000000-0000-0000-0000-000000000098',700,200),
+ ('50000000-0000-0000-0000-000000000099',
+  '10000000-0000-0000-0000-000000000099',
+  '20000000-0000-0000-0000-000000000098',500,100);
+insert into orders(
+ id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo
+) values (
+ '40000000-0000-0000-0000-000000000098',
+ '10000000-0000-0000-0000-000000000001',
+ '20000000-0000-0000-0000-000000000098',
+ 'pending','delivery',500,500
+);
+insert into commission_records(
+ id,payment_id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode
+) values (
+ '60000000-0000-0000-0000-000000000098',
+ '70000000-0000-0000-0000-000000000098',
+ '40000000-0000-0000-0000-000000000098',
+ '20000000-0000-0000-0000-000000000098',
+ 500,0,0,500,'jajigo_collects'
+);
+create trigger orders_release_earnings_test_trg
+after update of status on public.orders
+for each row execute function public.release_order_earnings();
+
+update orders set status='delivered'
+where id='40000000-0000-0000-0000-000000000098';
+
+do $multi_business_release$
+begin
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 0
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 600 then
+    raise exception 'earnings were not credited to the current owner's business wallet';
+  end if;
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000098') <> 700
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000098') <> 200 then
+    raise exception 'earnings release changed the former owner wallet';
+  end if;
+  if not exists(
+    select 1 from wallet_transactions
+    where wallet_id='50000000-0000-0000-0000-000000000099'
+      and payment_id='70000000-0000-0000-0000-000000000098'
+      and kind='earning_released' and amount_kobo=500
+  ) then raise exception 'current-owner earnings ledger entry is missing'; end if;
+  if not (select settled from commission_records where id='60000000-0000-0000-0000-000000000098') then
+    raise exception 'commission was not marked settled'; end if;
+end
+$multi_business_release$;
+
+-- Missing current-owner wallet and insufficient pending balance must fail
+-- atomically, leaving the order and commission unsettled.
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000097',
+  '10000000-0000-0000-0000-000000000099','shopping','Missing Wallet Shop');
+insert into orders(
+ id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo
+) values (
+ '40000000-0000-0000-0000-000000000097',
+ '10000000-0000-0000-0000-000000000001',
+ '20000000-0000-0000-0000-000000000097',
+ 'pending','delivery',500,500
+);
+insert into commission_records(
+ id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode
+) values (
+ '60000000-0000-0000-0000-000000000097',
+ '40000000-0000-0000-0000-000000000097',
+ '20000000-0000-0000-0000-000000000097',
+ 500,0,0,500,'jajigo_collects'
+);
+do $missing_wallet_release$
+begin
+  begin
+    update orders set status='delivered'
+    where id='40000000-0000-0000-0000-000000000097';
+    raise exception 'missing current-owner wallet was not rejected';
+  exception when others then
+    if sqlerrm not like '%current_business_wallet_not_found%' then raise; end if;
+  end;
+  if (select status from orders where id='40000000-0000-0000-0000-000000000097') <> 'pending'
+     or (select settled from commission_records where id='60000000-0000-0000-0000-000000000097') then
+    raise exception 'missing-wallet failure was not atomic';
+  end if;
+end
+$missing_wallet_release$;
+
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000096',
+  '10000000-0000-0000-0000-000000000099','shopping','Insufficient Pending Shop');
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-000000000096',
+  '10000000-0000-0000-0000-000000000099',
+  '20000000-0000-0000-0000-000000000096',499,50);
+insert into orders(
+ id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo
+) values (
+ '40000000-0000-0000-0000-000000000096',
+ '10000000-0000-0000-0000-000000000001',
+ '20000000-0000-0000-0000-000000000096',
+ 'pending','delivery',500,500
+);
+insert into commission_records(
+ id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode
+) values (
+ '60000000-0000-0000-0000-000000000096',
+ '40000000-0000-0000-0000-000000000096',
+ '20000000-0000-0000-0000-000000000096',
+ 500,0,0,500,'jajigo_collects'
+);
+do $insufficient_pending_release$
+begin
+  begin
+    update orders set status='delivered'
+    where id='40000000-0000-0000-0000-000000000096';
+    raise exception 'insufficient pending balance was not rejected';
+  exception when others then
+    if sqlerrm not like '%business_pending_balance_insufficient%' then raise; end if;
+  end;
+  if (select status from orders where id='40000000-0000-0000-0000-000000000096') <> 'pending'
+     or (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000096') <> 499
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000096') <> 50
+     or (select settled from commission_records where id='60000000-0000-0000-0000-000000000096') then
+    raise exception 'insufficient-pending failure was not atomic';
+  end if;
+end
+$insufficient_pending_release$;
 
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
