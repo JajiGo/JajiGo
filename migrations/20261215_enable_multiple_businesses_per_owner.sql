@@ -127,26 +127,23 @@ begin
   where id = wr.wallet_id;
   if owner is null then raise exception 'wallet_not_found'; end if;
 
+  -- Never mark a bank payout paid from an admin click alone. The Paystack
+  -- verification state machine is the only permitted completion path.
   if p_action = 'paid' then
-    update withdrawal_requests
-    set status = 'paid', paid_at = now(), admin_note = p_note
-    where id = p_id and status = 'pending';
-    if not found then raise exception 'already_decided'; end if;
-    insert into notifications (user_id, title, body, kind)
-    values (owner, 'Withdrawal paid', 'Your withdrawal has been sent to your bank account.', 'withdrawal');
-  else
-    update withdrawal_requests
-    set status = 'rejected', admin_note = p_note
-    where id = p_id and status = 'pending';
-    if not found then raise exception 'already_decided'; end if;
-    update wallet_accounts
-    set available_kobo = available_kobo + wr.amount_kobo
-    where id = wr.wallet_id;
-    insert into wallet_transactions (wallet_id, kind, amount_kobo, note)
-    values (wr.wallet_id, 'adjustment', wr.amount_kobo, 'Withdrawal rejected, money returned');
-    insert into notifications (user_id, title, body, kind)
-    values (owner, 'Withdrawal rejected', coalesce(p_note, 'Your money is back in your JajiGo Wallet.'), 'withdrawal');
+    raise exception 'payout_transfer_required';
   end if;
+
+  update withdrawal_requests
+  set status = 'rejected', admin_note = p_note
+  where id = p_id and status = 'pending';
+  if not found then raise exception 'already_decided'; end if;
+  update wallet_accounts
+  set available_kobo = available_kobo + wr.amount_kobo
+  where id = wr.wallet_id;
+  insert into wallet_transactions (wallet_id, kind, amount_kobo, note)
+  values (wr.wallet_id, 'adjustment', wr.amount_kobo, 'Withdrawal rejected, money returned');
+  insert into notifications (user_id, title, body, kind)
+  values (owner, 'Withdrawal rejected', coalesce(p_note, 'Your money is back in your JajiGo Wallet.'), 'withdrawal');
 
   insert into financial_audit_log (actor_id, action, entity, entity_id, details)
   values (
