@@ -557,9 +557,13 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       const transfer = await verifyTransfer(body.reference);
       let verifiedBankCode = withdrawal.bank_code;
       if (!verifiedBankCode) {
-        const matches = (await listTransferBanks()).filter(bank =>
-          normalizeAccountName(bank.name) === normalizeAccountName(withdrawal.bank_name)
-        );
+        const storedBankName = normalizeAccountName(withdrawal.bank_name);
+        const matches = (await listTransferBanks()).filter(bank => {
+          const paystackBankName = normalizeAccountName(bank.name);
+          return paystackBankName === storedBankName ||
+            paystackBankName.startsWith(storedBankName + ' ') ||
+            storedBankName.startsWith(paystackBankName + ' ');
+        });
         if (matches.length !== 1) {
           throw fail(409, 'The stored bank name cannot be uniquely matched to a Paystack bank. Leave this withdrawal frozen for manual review.');
         }
