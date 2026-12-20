@@ -555,10 +555,14 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         throw fail(409, 'A legacy paid withdrawal requires its Paystack reference for evidence reconciliation.');
       }
       const transfer = await verifyTransfer(body.reference);
-      assertVerifiedTransferMatchesWithdrawal(transfer, {
-        ...withdrawal,
-        transfer_reference: body.reference
-      });
+      try {
+        assertVerifiedTransferMatchesWithdrawal(transfer, {
+          ...withdrawal,
+          transfer_reference: body.reference
+        });
+      } catch (error) {
+        throw fail(409, error.message || 'Paystack transfer does not match the historical withdrawal.');
+      }
       const recipient = transfer.recipient || {};
       const details = recipient.details || {};
       if (!recipient.recipient_code) throw fail(409, 'Verified Paystack recipient code is missing.');
