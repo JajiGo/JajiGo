@@ -712,6 +712,10 @@ const rows=l.map(w=>{
     else if(['pending','received','unknown'].includes(ts)) controls='<button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
     if(w.status==='pending'&&!inFlight) controls+='<button class="btn sm warn" data-a="wdrej" data-id="'+esc(w.id)+'">Reject</button>';
     controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+controls+'</div>';
+  } else if(w.status==='paid'&&ts==='unknown') {
+    controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+
+      '<input id="wdref-'+esc(w.id)+'" autocomplete="off" placeholder="Historical Paystack reference" style="min-width:190px;max-width:240px">'+
+      '<button class="btn sm" data-a="wdlegacyverify" data-id="'+esc(w.id)+'">Verify historical payout</button></div>';
   }
   return '<div class="card"><div class="row"><b>'+naira(w.amount_kobo)+'</b>'+pill(w.status)+'</div>'+
     '<div>'+(shop?'🏪 '+esc(shop.name)+' · ':'')+esc(u.full_name||'')+' · '+esc(u.phone||'')+'</div>'+
@@ -735,6 +739,7 @@ swsend:async()=>{await api('/wallet/seller-withdraw',{method:'POST',body:{amount
 wdstart:async id=>{if(!confirm('Start a Paystack bank transfer for this withdrawal? Check the amount and beneficiary first.'))return;const r=await api('/admin/withdrawals/'+id+'/initiate-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
 wdfinalize:async id=>{const field=document.getElementById('wdotp-'+id),otp=field?field.value.trim():'';if(!/^\d{4,8}$/.test(otp))return toast('Enter the Paystack OTP');if(!confirm('Finalize this bank transfer using the Paystack OTP?'))return;const r=await api('/admin/withdrawals/'+id+'/finalize-transfer',{method:'POST',body:{otp}});toast('Transfer status: '+(r.status||'updated'));route()},
 wdreconcile:async id=>{const r=await api('/admin/withdrawals/'+id+'/reconcile-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdlegacyverify:async id=>{const field=document.getElementById('wdref-'+id),reference=field?field.value.trim():'';if(!reference)return toast('Enter the historical Paystack reference');if(!/^[A-Za-z0-9_-]{8,100}$/.test(reference))return toast('The Paystack reference format is invalid');const r=await api('/admin/withdrawals/'+id+'/reconcile-transfer',{method:'POST',body:{reference}});toast('Historical payout evidence: '+(r.status||'verified'));route()},
 wdrej:async id=>{const n=prompt('Reason for rejecting (the money returns to their wallet)');if(!n)return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'reject',note:n}});route()}
 });
 
