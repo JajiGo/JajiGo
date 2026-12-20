@@ -88,6 +88,8 @@ test('available reconciliation SQL classifies adjustments conservatively and nev
   const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261220_available_wallet_reconciliation_report.sql'), 'utf8');
   assert.ok(migration.includes('get_available_wallet_reconciliation'));
   assert.ok(migration.includes("'earning_released', 'withdrawal', 'credit_spent', 'credit_restored'"));
+  assert.ok(migration.includes("'payment_amount_mismatch'"));
+  assert.ok(migration.includes("'%order cancelled%'"));
   assert.ok(migration.includes("wt.kind = 'adjustment'"));
   assert.ok(migration.includes('unclassified_ledger_rows'));
   assert.ok(migration.includes('wallet_owner_mismatch'));
