@@ -32,3 +32,16 @@ Amounts are integer kobo. Convert to naira only for display.
 5. Re-run the report after a reviewed repair and confirm the discrepancy is gone.
 
 The report never moves money, creates wallets, inserts ledger rows, or changes commission state. A clean report is evidence only for pending business earnings; it is not proof that available balances or customer refunds reconcile.
+
+## Multi-business earnings release ownership
+
+When a shopping order is delivered, the release trigger must credit only the wallet
+whose `business_id` matches the commission record AND whose `owner_id` matches
+the business's current owner. Never select a provider wallet by `business_id`
+alone: historical wallets can remain after an ownership change.
+
+The migration now locks that exact wallet, refuses to release when no current-owner
+wallet exists, and refuses to move pending funds when the pending balance is below
+the commission net amount. Investigate these exceptions before attempting any
+manual balance repair. Do not transfer historical balances between owners without
+a separately approved, auditable reconciliation.
