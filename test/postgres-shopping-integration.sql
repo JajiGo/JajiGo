@@ -1123,7 +1123,7 @@ do $multi_business_release$
 begin
   if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 0
      or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 600 then
-    raise exception 'earnings were not credited to the current owner's business wallet';
+    raise exception 'earnings were not credited to the current-owner business wallet';
   end if;
   if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000098') <> 700
      or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000098') <> 200 then
