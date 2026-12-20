@@ -40,24 +40,24 @@ begin
         or (
           wt.kind = 'adjustment'
           and (
-            wt.note ilike '%withdrawal rejected%'
-            or wt.note ilike '%Paystack rejected transfer%'
-            or wt.note ilike '%bank transfer could not be completed%'
+            coalesce(wt.note, '') ilike '%withdrawal rejected%'
+            or coalesce(wt.note, '') ilike '%Paystack rejected transfer%'
+            or coalesce(wt.note, '') ilike '%bank transfer could not be completed%'
           )
         )
       ), 0)::bigint as ledger_available_kobo,
       count(*) filter (
         where wt.kind = 'adjustment'
           and not (
-            wt.note ilike '%withdrawal rejected%'
-            or wt.note ilike '%Paystack rejected transfer%'
-            or wt.note ilike '%bank transfer could not be completed%'
-            or wt.note ilike '%pending earning%'
-            or wt.note ilike '%pending commission%'
-            or wt.note ilike '%earning reversal%'
-            or wt.note ilike '%commission reversal%'
-            or wt.note ilike '%cancelled order%'
-            or wt.note ilike '%refunded order%'
+            coalesce(wt.note, '') ilike '%withdrawal rejected%'
+            or coalesce(wt.note, '') ilike '%Paystack rejected transfer%'
+            or coalesce(wt.note, '') ilike '%bank transfer could not be completed%'
+            or coalesce(wt.note, '') ilike '%pending earning%'
+            or coalesce(wt.note, '') ilike '%pending commission%'
+            or coalesce(wt.note, '') ilike '%earning reversal%'
+            or coalesce(wt.note, '') ilike '%commission reversal%'
+            or coalesce(wt.note, '') ilike '%cancelled order%'
+            or coalesce(wt.note, '') ilike '%refunded order%'
           )
         or wt.kind not in (
           'earning_pending', 'earning_released', 'withdrawal',
