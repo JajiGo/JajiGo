@@ -17,18 +17,18 @@ $fixture_stub$;
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000099')
 on conflict do nothing;
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
- ('50000000-0000-0000-0000-000000000099',
+ ('50000000-0000-0000-0000-000000000095',
   '10000000-0000-0000-0000-000000000099',null,0,2000);
 insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
 values(
- '80000000-0000-0000-0000-000000000099',
- '50000000-0000-0000-0000-000000000099',1000,'pending'
+ '80000000-0000-0000-0000-000000000095',
+ '50000000-0000-0000-0000-000000000095',1000,'pending'
 );
 do $first_migration_paid_guard$
 begin
   begin
     perform public.decide_withdrawal(
-      '80000000-0000-0000-0000-000000000099',
+      '80000000-0000-0000-0000-000000000095',
       '10000000-0000-0000-0000-000000000099',
       'paid',null
     );
@@ -36,8 +36,8 @@ begin
   exception when others then
     if sqlerrm <> 'payout_transfer_required' then raise; end if;
   end;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000099') <> 'pending'
-     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 2000 then
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000095') <> 'pending'
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000095') <> 2000 then
     raise exception 'manual payout guard changed withdrawal or wallet state';
   end if;
 end
@@ -1198,7 +1198,7 @@ insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
  ('50000000-0000-0000-0000-000000000098',
   '10000000-0000-0000-0000-000000000098',
   '20000000-0000-0000-0000-000000000098',700,200),
- ('50000000-0000-0000-0000-000000000099',
+ ('50000000-0000-0000-0000-000000000095',
   '10000000-0000-0000-0000-000000000099',
   '20000000-0000-0000-0000-000000000098',500,100);
 insert into orders(
@@ -1227,8 +1227,8 @@ where id='40000000-0000-0000-0000-000000000098';
 
 do $multi_business_release$
 begin
-  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 0
-     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 600 then
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000095') <> 0
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000095') <> 600 then
     raise exception 'earnings were not credited to the current-owner business wallet';
   end if;
   if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000098') <> 700
@@ -1237,7 +1237,7 @@ begin
   end if;
   if not exists(
     select 1 from wallet_transactions
-    where wallet_id='50000000-0000-0000-0000-000000000099'
+    where wallet_id='50000000-0000-0000-0000-000000000095'
       and payment_id='70000000-0000-0000-0000-000000000098'
       and kind='earning_released' and amount_kobo=500
   ) then raise exception 'current-owner earnings ledger entry is missing'; end if;
