@@ -474,8 +474,35 @@ begin
 end
 $withdrawal_reject_retry$;
 
+-- A legacy paid withdrawal without a stored Paystack reference must be
+-- flagged for evidence review without changing its paid status or balance.
+insert into withdrawal_requests(
+ id,wallet_id,amount_kobo,status,paid_at
+) values (
+ '80000000-0000-0000-0000-000000000002',
+ '50000000-0000-0000-0000-000000000103',
+ 2500,'paid',now()
+);
+
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
+
+do $legacy_paid_transfer_evidence$
+begin
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'paid' then
+    raise exception 'legacy paid withdrawal status was changed';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'unknown' then
+    raise exception 'legacy paid withdrawal without provider reference was not flagged unknown';
+  end if;
+  if (select transfer_reference from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') is not null then
+    raise exception 'legacy transfer reference was fabricated';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'legacy payout evidence migration changed wallet funds';
+  end if;
+end
+$legacy_paid_transfer_evidence$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 
 do $internal_settlement_privileges$
