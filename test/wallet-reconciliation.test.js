@@ -90,6 +90,7 @@ test('available reconciliation SQL classifies adjustments conservatively and nev
   assert.ok(migration.includes("'earning_released', 'withdrawal', 'credit_spent', 'credit_restored'"));
   assert.ok(migration.includes("'payment_amount_mismatch'"));
   assert.ok(migration.includes("'%order cancelled%'"));
+  assert.ok(migration.includes("coalesce(wt.note, '') ilike"));
   assert.ok(migration.includes("wt.kind = 'adjustment'"));
   assert.ok(migration.includes('unclassified_ledger_rows'));
   assert.ok(migration.includes('wallet_owner_mismatch'));
