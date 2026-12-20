@@ -477,11 +477,11 @@ $withdrawal_reject_retry$;
 -- A legacy paid withdrawal without a stored Paystack reference must be
 -- flagged for evidence review without changing its paid status or balance.
 insert into withdrawal_requests(
- id,wallet_id,amount_kobo,status,paid_at
+ id,wallet_id,amount_kobo,status,paid_at,bank_code,account_number,account_name
 ) values (
  '80000000-0000-0000-0000-000000000002',
  '50000000-0000-0000-0000-000000000103',
- 2500,'paid',now()
+ 2500,'paid',now(),'044','0123456789','Test Account'
 );
 
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
@@ -503,6 +503,46 @@ begin
   end if;
 end
 $legacy_paid_transfer_evidence$;
+
+do $legacy_paid_transfer_reconcile$
+declare result jsonb;
+begin
+  begin
+    perform public.record_legacy_paid_withdrawal_verification(
+      '80000000-0000-0000-0000-000000000002',
+      '10000000-0000-0000-0000-000000000103',
+      'legacy_ref_123456789','RCP_legacy_test','TRF_legacy_test',
+      2499,'NGN','0123456789','044','success'
+    );
+    raise exception 'legacy transfer amount mismatch was accepted';
+  exception when others then
+    if sqlerrm <> 'legacy_transfer_verification_mismatch' then raise; end if;
+  end;
+
+  result := public.record_legacy_paid_withdrawal_verification(
+    '80000000-0000-0000-0000-000000000002',
+    '10000000-0000-0000-0000-000000000103',
+    'legacy_ref_123456789','RCP_legacy_test','TRF_legacy_test',
+    2500,'NGN','0123456789','044','success'
+  );
+  if result->>'status' <> 'legacy_transfer_verified' then
+    raise exception 'legacy Paystack verification did not persist: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'paid'
+     or (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'success'
+     or (select transfer_reference from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'legacy_ref_123456789' then
+    raise exception 'legacy payout verification did not preserve paid status and attach evidence';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000103') <> 2500 then
+    raise exception 'legacy payout verification changed wallet balance';
+  end if;
+  if not exists(
+    select 1 from financial_audit_log
+    where action='legacy_withdrawal_transfer_verified'
+      and entity_id='80000000-0000-0000-0000-000000000002'
+  ) then raise exception 'legacy payout verification audit record missing'; end if;
+end
+$legacy_paid_transfer_reconcile$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 
 do $internal_settlement_privileges$
