@@ -11,6 +11,38 @@ create or replace function public.request_seller_withdrawal(
 $fixture_stub$;
 
 \i migrations/20261215_enable_multiple_businesses_per_owner.sql
+
+-- The first multi-business migration must already reject manual paid status;
+-- there must be no unsafe window before the later Paystack state-machine file.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000099')
+on conflict do nothing;
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-000000000099',
+  '10000000-0000-0000-0000-000000000099',null,0,2000);
+insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
+values(
+ '80000000-0000-0000-0000-000000000099',
+ '50000000-0000-0000-0000-000000000099',1000,'pending'
+);
+do $first_migration_paid_guard$
+begin
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000099',
+      'paid',null
+    );
+    raise exception 'first multi-business migration allowed manual payout completion';
+  exception when others then
+    if sqlerrm <> 'payout_transfer_required' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000099') <> 'pending'
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000099') <> 2000 then
+    raise exception 'manual payout guard changed withdrawal or wallet state';
+  end if;
+end
+$first_migration_paid_guard$;
+
 \i migrations/20261215_restrict_trigger_function_execution.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
