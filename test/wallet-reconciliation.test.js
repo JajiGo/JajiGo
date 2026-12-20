@@ -121,4 +121,6 @@ test('admin UI exposes the read-only reconciliation report from commission revie
   assert.ok(html.includes('href=\"#/adminrecon\"'));
   assert.ok(html.includes("api('/admin/wallet-reconciliation')"));
   assert.ok(html.includes('It never changes money.'));
+  assert.ok(html.includes("api('/admin/wallet-available-reconciliation')"));
+  assert.ok(html.includes('Unclassified entries:'));
 });
