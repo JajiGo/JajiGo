@@ -91,8 +91,8 @@ begin
 end
 $function$;
 
--- Keep admin decisions atomic and auditable. The row lock makes repeated
--- paid/reject requests mutually exclusive; rejection refunds the wallet once.
+-- Keep admin rejection atomic and auditable. The row lock makes retries
+-- single-winner; marking a payout paid requires verified Paystack evidence.
 create or replace function public.decide_withdrawal(
   p_id uuid,
   p_admin uuid,
