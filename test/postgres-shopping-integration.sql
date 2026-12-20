@@ -1372,7 +1372,8 @@ insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
  ('50000000-0000-0000-0000-0000000000a2','withdrawal',-2000,'Withdrawal request'),
  ('50000000-0000-0000-0000-0000000000a2','earning_pending',300,'Pending earning'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Order cancelled and refunded to the customer'),
- ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review');
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-50,null);
 
 do $available_wallet_reconciliation$
 declare
@@ -1391,7 +1392,7 @@ begin
   if found.actual_available_kobo <> 5000
      or found.ledger_available_kobo <> 5000
      or found.variance_kobo <> 0
-     or found.unclassified_ledger_rows <> 1
+     or found.unclassified_ledger_rows <> 2
      or found.issue <> 'unclassified_ledger_rows' then
     raise exception 'available wallet classification is incorrect: %',row_to_json(found);
   end if;
