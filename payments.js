@@ -555,9 +555,20 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         throw fail(409, 'A legacy paid withdrawal requires its Paystack reference for evidence reconciliation.');
       }
       const transfer = await verifyTransfer(body.reference);
+      let verifiedBankCode = withdrawal.bank_code;
+      if (!verifiedBankCode) {
+        const matches = (await listTransferBanks()).filter(bank =>
+          normalizeAccountName(bank.name) === normalizeAccountName(withdrawal.bank_name)
+        );
+        if (matches.length !== 1) {
+          throw fail(409, 'The stored bank name cannot be uniquely matched to a Paystack bank. Leave this withdrawal frozen for manual review.');
+        }
+        verifiedBankCode = matches[0].code;
+      }
       try {
         assertVerifiedTransferMatchesWithdrawal(transfer, {
           ...withdrawal,
+          bank_code: verifiedBankCode,
           transfer_reference: body.reference
         });
       } catch (error) {
@@ -575,7 +586,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         p_amount_kobo: Number(transfer.amount),
         p_currency: String(transfer.currency || '').toUpperCase(),
         p_account_number: String(details.account_number || '').replace(/\\D/g, ''),
-        p_bank_code: String(details.bank_code || ''),
+        p_bank_code: verifiedBankCode,
         p_transfer_status: String(transfer.status || '')
       });
       if (error) throw error;
