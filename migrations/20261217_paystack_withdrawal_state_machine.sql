@@ -24,6 +24,17 @@ alter table public.withdrawal_requests
     'reversed','abandoned','blocked','rejected','unknown'
   ));
 
+-- Legacy rows previously marked paid by an admin click have no stored
+-- provider reference. Preserve their historical status and wallet balance,
+-- but flag the transfer evidence as unknown so no later flow treats them as
+-- verified or attempts an automatic retry/refund.
+update public.withdrawal_requests
+set transfer_status='unknown',
+    transfer_failure_reason='Legacy paid withdrawal has no stored Paystack transfer reference; manual reconciliation required.'
+where status='paid'
+  and transfer_reference is null
+  and transfer_status='not_started';
+
 create unique index if not exists withdrawal_transfer_reference_unique
   on public.withdrawal_requests(transfer_reference)
   where transfer_reference is not null;
