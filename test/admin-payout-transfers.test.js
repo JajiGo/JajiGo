@@ -250,6 +250,66 @@ test('admin reconciliation refuses a verified amount mismatch without changing p
   }
 });
 
+test('legacy paid withdrawal can attach only verified Paystack evidence without moving wallet funds', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ verifiedStatus: 'success' });
+  try {
+    const withdrawal = {
+      ...baseWithdrawal(),
+      status: 'paid',
+      transfer_status: 'unknown'
+    };
+    const h = makeHarness({ withdrawal });
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/reconcile-transfer');
+    const res = response();
+    await route(adminRequest(withdrawal.id, {
+      reference: 'legacy_ref_123456789'
+    }), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.status, 'legacy_transfer_verified');
+    assert.equal(mock.calls.filter(x => x.url.includes('/transfer/verify/')).length, 1);
+    assert.equal(mock.calls.some(x => x.url.endsWith('/transfer')), false);
+    const call = h.rpcCalls.find(x => x.name === 'record_legacy_paid_withdrawal_verification');
+    assert.ok(call);
+    assert.equal(call.args.p_reference, 'legacy_ref_123456789');
+    assert.equal(call.args.p_amount_kobo, 25000);
+    assert.equal(call.args.p_currency, 'NGN');
+    assert.equal(call.args.p_account_number, '0123456789');
+    assert.equal(call.args.p_bank_code, '044');
+    assert.equal(call.args.p_transfer_status, 'success');
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
+test('legacy paid withdrawal refuses mismatched Paystack evidence without calling the database', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
+  const mock = installPaystackMock({ mismatch: true, verifiedStatus: 'success' });
+  try {
+    const withdrawal = {
+      ...baseWithdrawal(),
+      status: 'paid',
+      transfer_status: 'unknown'
+    };
+    const h = makeHarness({ withdrawal });
+    const route = h.routes.get('POST /api/admin/withdrawals/:id/reconcile-transfer');
+    await assert.rejects(
+      route(adminRequest(withdrawal.id, { reference: 'legacy_ref_123456789' }), response()),
+      error => error.status === 400 || error.status === 409
+    );
+    assert.equal(h.rpcCalls.some(x => x.name === 'record_legacy_paid_withdrawal_verification'), false);
+  } finally {
+    mock.restore();
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+  }
+});
+
 test('admin transfer initiation stays disabled by default and never contacts Paystack', async () => {
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_admin_transfer';
