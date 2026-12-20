@@ -186,7 +186,7 @@ $$;
 create or replace function public.refund_to_wallet(
   p_customer_id uuid, p_amount bigint, p_order_id uuid, p_payment_id uuid,
   p_kind text, p_note text
-) returns void language plpgsql as $
+) returns void language plpgsql as $fixture$
 declare
   v_wallet_id uuid;
 begin
@@ -214,7 +214,7 @@ begin
     v_wallet_id, p_payment_id, p_kind, p_amount, p_note
   );
 end;
-$;
+$fixture$;
 
 
 create or replace function public.apply_settlement(p_payment uuid)
