@@ -35,7 +35,9 @@ begin
       coalesce(sum(wt.amount_kobo) filter (
         where wt.kind in (
           'earning_released', 'withdrawal', 'credit_spent', 'credit_restored',
-          'refund', 'refund_to_wallet', 'order_refund', 'service_refund'
+          'refund', 'refund_to_wallet', 'order_refund', 'service_refund',
+          'unsupported_payment_scope', 'payment_amount_mismatch', 'duplicate_payment',
+          'late_payment', 'payment_mismatch'
         )
         or (
           wt.kind = 'adjustment'
