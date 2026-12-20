@@ -18,6 +18,16 @@ This is the release gate for automated bank withdrawals. A successful HTTP respo
 - Older withdrawal rows may have `bank_code = NULL`; the transfer-preparation RPC deliberately refuses those rows. Re-collect and verify bank details before any transfer is attempted; do not infer a bank code from the bank name.
 - Do not deploy or apply the migrations until the remaining lifecycle, provider eligibility, test-mode flow, and reconciliation are reviewed.
 
+## Historical paid withdrawals without a stored reference
+
+A legacy row with `status = paid` and `transfer_status = unknown` is an evidence gap, not an instruction to refund or resend money.
+
+1. Locate the original transfer in the Paystack dashboard using the withdrawal date, amount, and beneficiary details.
+2. If an exact Paystack reference is found, an authenticated admin can submit it to **POST /api/admin/withdrawals/:id/reconcile-transfer** as `{"reference":"..." }`.
+3. The server fetches the transfer directly from Paystack and requires a successful result with the exact reference, kobo amount, NGN currency, account number, and bank code before the service-role RPC attaches the evidence.
+4. This reconciliation preserves the historical `paid` status and does not move wallet funds or initiate a transfer.
+5. If no exact matching transfer can be proven, leave the row `unknown` and escalate for manual financial investigation. Never retry or refund it based only on missing local evidence.
+
 ## Required provider setup
 
 Before enabling transfers, confirm:
