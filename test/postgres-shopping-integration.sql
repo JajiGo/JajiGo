@@ -28,7 +28,7 @@ do $first_migration_paid_guard$
 begin
   begin
     perform public.decide_withdrawal(
-      '80000000-0000-0000-0000-000000000095',
+      '80000000-0000-0000-0000-000000000094',
       '10000000-0000-0000-0000-000000000099',
       'paid',null
     );
@@ -36,8 +36,8 @@ begin
   exception when others then
     if sqlerrm <> 'payout_transfer_required' then raise; end if;
   end;
-  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000095') <> 'pending'
-     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000095') <> 2000 then
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000094') <> 'pending'
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000094') <> 2000 then
     raise exception 'manual payout guard changed withdrawal or wallet state';
   end if;
 end
