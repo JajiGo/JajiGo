@@ -481,7 +481,7 @@ insert into withdrawal_requests(
 ) values (
  '80000000-0000-0000-0000-000000000002',
  '50000000-0000-0000-0000-000000000103',
- 2500,'paid',now(),'044','0123456789','Test Account'
+ 2500,'paid',now(),null,'0123456789','Test Account'
 );
 
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
@@ -530,6 +530,7 @@ begin
   end if;
   if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'paid'
      or (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'success'
+     or (select bank_code from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> '044'
      or (select transfer_reference from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'legacy_ref_123456789' then
     raise exception 'legacy payout verification did not preserve paid status and attach evidence';
   end if;
