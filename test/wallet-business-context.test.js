@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const payments = require('../payments');
 
 function makeDb(tables, calls = []) {
@@ -108,4 +110,23 @@ test('shop wallet rejects a services business ID', async () => {
   const db = makeDb({ businesses });
   const route = harness(db).get('GET /api/wallet');
   await assert.rejects(route(request('service-a'), response()), error => error.status === 403);
+});
+
+
+test('multi-business earnings release is pinned to the current business owner wallet', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261215_enable_multiple_businesses_per_owner.sql'),
+    'utf8'
+  );
+  const start = migration.indexOf('create or replace function public.release_order_earnings()');
+  assert.notEqual(start, -1, 'migration must redefine the earnings release trigger');
+  const definition = migration.slice(start).toLowerCase();
+
+  assert.match(definition, /join public\.businesses b/);
+  assert.match(definition, /b\.owner_id = wa\.owner_id/);
+  assert.match(definition, /wa\.business_id = cr\.business_id/);
+  assert.match(definition, /for update of wa/);
+  assert.match(definition, /current_business_wallet_not_found/);
+  assert.match(definition, /pending_kobo >= cr\.net_kobo/);
+  assert.match(definition, /business_pending_balance_insufficient/);
 });
