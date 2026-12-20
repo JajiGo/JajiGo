@@ -1367,11 +1367,11 @@ insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
   '20000000-0000-0000-0000-0000000000a2',5000,300)
 on conflict(id) do nothing;
 insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
- ('50000000-0000-0000-0000-0000000000a1','refund',10000,'Customer refund'),
+ ('50000000-0000-0000-0000-0000000000a1','payment_amount_mismatch',10000,'Customer refund'),
  ('50000000-0000-0000-0000-0000000000a2','earning_released',7000,'Order delivered'),
  ('50000000-0000-0000-0000-0000000000a2','withdrawal',-2000,'Withdrawal request'),
  ('50000000-0000-0000-0000-0000000000a2','earning_pending',300,'Pending earning'),
- ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Pending commission reversal'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Order cancelled and refunded to the customer'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review');
 
 do $available_wallet_reconciliation$
