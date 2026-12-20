@@ -64,7 +64,9 @@ begin
         or wt.kind not in (
           'earning_pending', 'earning_released', 'withdrawal',
           'credit_spent', 'credit_restored', 'refund', 'refund_to_wallet',
-          'order_refund', 'service_refund', 'adjustment'
+          'order_refund', 'service_refund', 'unsupported_payment_scope',
+          'payment_amount_mismatch', 'duplicate_payment', 'late_payment',
+          'payment_mismatch', 'adjustment'
         )
       )::bigint as unclassified_ledger_rows
     from wallet_transactions wt
