@@ -271,6 +271,19 @@ create or replace function public.apply_morning_packaging()
 returns trigger language plpgsql as $$ begin return new; end $$;
 create or replace function public.orders_cancel_money()
 returns trigger language plpgsql as $$ begin return new; end $$;
+
+-- Trigger-only stubs used to exercise the production trigger-function ACL migration.
+create or replace function public.business_approved_notice()
+returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
+create or replace function public.business_id_default()
+returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
+create or replace function public.profile_welcome()
+returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
+create or replace function public.record_service_commission()
+returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
+create or replace function public.sync_id_on_file()
+returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
+
 create trigger orders_cancel_money_trg
 after update of status on public.orders
 for each row execute function public.orders_cancel_money();
