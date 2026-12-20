@@ -60,6 +60,9 @@ begin
             or coalesce(wt.note, '') ilike '%commission reversal%'
             or coalesce(wt.note, '') ilike '%cancelled order%'
             or coalesce(wt.note, '') ilike '%refunded order%'
+            or coalesce(wt.note, '') ilike '%order cancelled%'
+            or coalesce(wt.note, '') ilike '%cancelled and refunded%'
+            or coalesce(wt.note, '') ilike '%order refunded%'
           )
         or wt.kind not in (
           'earning_pending', 'earning_released', 'withdrawal',
