@@ -572,6 +572,11 @@ begin
      or not has_function_privilege('service_role','public.get_pending_wallet_reconciliation(uuid)','EXECUTE') then
     raise exception 'wallet reconciliation report must be service-role-only';
   end if;
+  if has_function_privilege('anon','public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)','EXECUTE')
+     or not has_function_privilege('service_role','public.record_legacy_paid_withdrawal_verification(uuid,uuid,text,text,text,bigint,text,text,text,text)','EXECUTE') then
+    raise exception 'legacy withdrawal evidence RPC must be service-role-only';
+  end if;
 end
 $internal_settlement_privileges$;
 
