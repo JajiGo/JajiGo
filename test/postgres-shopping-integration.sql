@@ -17,12 +17,12 @@ $fixture_stub$;
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000099')
 on conflict do nothing;
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
- ('50000000-0000-0000-0000-000000000095',
+ ('50000000-0000-0000-0000-000000000094',
   '10000000-0000-0000-0000-000000000099',null,0,2000);
 insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
 values(
- '80000000-0000-0000-0000-000000000095',
- '50000000-0000-0000-0000-000000000095',1000,'pending'
+ '80000000-0000-0000-0000-000000000094',
+ '50000000-0000-0000-0000-000000000094',1000,'pending'
 );
 do $first_migration_paid_guard$
 begin
