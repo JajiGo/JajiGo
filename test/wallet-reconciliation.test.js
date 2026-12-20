@@ -123,7 +123,7 @@ test('admin UI exposes the read-only reconciliation report from commission revie
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(html.includes('href=\"#/adminrecon\"'));
   assert.ok(html.includes("api('/admin/wallet-reconciliation')"));
-  assert.ok(html.includes('It never changes money.'));
+  assert.ok(html.includes('Neither report moves money.'));
   assert.ok(html.includes("api('/admin/wallet-available-reconciliation')"));
   assert.ok(html.includes('Unclassified entries:'));
 });
