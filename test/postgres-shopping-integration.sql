@@ -577,6 +577,7 @@ begin
 end
 $legacy_paid_transfer_reconcile$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
+\i migrations/20261220_available_wallet_reconciliation_report.sql
 
 do $internal_settlement_privileges$
 begin
@@ -1348,3 +1349,69 @@ end
 $trigger_function_acl$;
 
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
+
+-- Available-wallet reconciliation: classified ledger totals, ambiguous adjustments,
+-- owner isolation, ACLs and read-only behavior.
+insert into profiles(id,role) values
+ ('10000000-0000-0000-0000-0000000000a1','customer'),
+ ('10000000-0000-0000-0000-0000000000a2','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-0000000000a2',
+  '10000000-0000-0000-0000-0000000000a2','shopping','Available Reconciliation Shop');
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo) values
+ ('50000000-0000-0000-0000-0000000000a1',
+  '10000000-0000-0000-0000-0000000000a1',null,10000,0),
+ ('50000000-0000-0000-0000-0000000000a2',
+  '10000000-0000-0000-0000-0000000000a2',
+  '20000000-0000-0000-0000-0000000000a2',5000,300)
+on conflict(id) do nothing;
+insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
+ ('50000000-0000-0000-0000-0000000000a1','refund',10000,'Customer refund'),
+ ('50000000-0000-0000-0000-0000000000a2','earning_released',7000,'Order delivered'),
+ ('50000000-0000-0000-0000-0000000000a2','withdrawal',-2000,'Withdrawal request'),
+ ('50000000-0000-0000-0000-0000000000a2','earning_pending',300,'Pending earning'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Pending commission reversal'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review');
+
+do $available_wallet_reconciliation$
+declare
+  found record;
+begin
+  if exists (
+    select 1 from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+    where wallet_id='50000000-0000-0000-0000-0000000000a1'
+  ) then
+    raise exception 'balanced customer wallet should not be reported';
+  end if;
+
+  select * into found
+  from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
+  where wallet_id='50000000-0000-0000-0000-0000000000a2';
+  if found.actual_available_kobo <> 5000
+     or found.ledger_available_kobo <> 5000
+     or found.variance_kobo <> 0
+     or found.unclassified_ledger_rows <> 1
+     or found.issue <> 'unclassified_ledger_rows' then
+    raise exception 'available wallet classification is incorrect: %',row_to_json(found);
+  end if;
+
+  begin
+    perform * from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-0000000000a1');
+    raise exception 'non-admin was allowed to run available reconciliation';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if has_function_privilege('anon','public.get_available_wallet_reconciliation(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_available_wallet_reconciliation(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_available_wallet_reconciliation(uuid)','EXECUTE') then
+    raise exception 'available reconciliation function privileges are incorrect';
+  end if;
+
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a2') <> 5000 then
+    raise exception 'read-only available reconciliation modified wallet balance';
+  end if;
+end
+$available_wallet_reconciliation$;
+
