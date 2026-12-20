@@ -11,6 +11,7 @@ create or replace function public.request_seller_withdrawal(
 $fixture_stub$;
 
 \i migrations/20261215_enable_multiple_businesses_per_owner.sql
+\i migrations/20261215_restrict_trigger_function_execution.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261218_refund_underpaid_payments.sql
@@ -1217,5 +1218,28 @@ begin
   end if;
 end
 $insufficient_pending_release$;
+
+
+-- Trigger functions must not be callable as public API RPCs. They remain
+-- invocable through their attached database triggers.
+do $trigger_function_acl$
+declare fn text;
+begin
+  foreach fn in array array[
+    'public.business_approved_notice()',
+    'public.business_id_default()',
+    'public.profile_welcome()',
+    'public.record_service_commission()',
+    'public.release_order_earnings()',
+    'public.sync_id_on_file()'
+  ] loop
+    if has_function_privilege('anon',fn,'EXECUTE')
+       or has_function_privilege('authenticated',fn,'EXECUTE')
+       or has_function_privilege('service_role',fn,'EXECUTE') then
+      raise exception 'trigger-only function remains directly executable: %',fn;
+    end if;
+  end loop;
+end
+$trigger_function_acl$;
 
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
