@@ -752,6 +752,15 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     res.json({ mismatches: data || [], checked_at: new Date().toISOString() });
   }));
 
+  // Available-balance report classifies ledger movements and flags ambiguous rows.
+  app.get('/api/admin/wallet-available-reconciliation', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
+    const { data, error } = await db.rpc('get_available_wallet_reconciliation', {
+      p_admin: req.user.id
+    });
+    if (error) throw error;
+    res.json({ mismatches: data || [], checked_at: new Date().toISOString(), read_only: true });
+  }));
+
   // ---------- Admin: payment settings ----------
   app.get('/api/admin/payment-settings', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const { data } = await db.from('platform_settings').select('key, value').in('key', ['payment_mode_shopping', 'commission_percent_shopping']);
