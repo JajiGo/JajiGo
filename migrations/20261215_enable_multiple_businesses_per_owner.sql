@@ -174,4 +174,96 @@ revoke all on function public.request_seller_withdrawal_for_business(uuid, uuid,
 grant execute on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text)
   to service_role;
 
+
+-- Multi-business safety: release earnings only into the wallet belonging to
+-- the business's CURRENT owner. A lookup by business_id alone is ambiguous
+-- after ownership changes because historical wallets are intentionally kept.
+create or replace function public.release_order_earnings()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  cr public.commission_records;
+  w uuid;
+  rate numeric;
+  comm bigint;
+  pmode text;
+begin
+  if new.status in ('delivered','completed')
+     and old.status not in ('delivered','completed') then
+    select * into cr
+    from public.commission_records
+    where order_id = new.id
+    for update;
+
+    if found then
+      if cr.mode::text = 'jajigo_collects' and not coalesce(cr.settled,false)
+         and not coalesce(cr.voided,false) then
+        select wa.id into w
+        from public.wallet_accounts wa
+        join public.businesses b
+          on b.id = cr.business_id
+         and b.owner_id = wa.owner_id
+        where wa.business_id = cr.business_id
+        for update of wa;
+
+        if w is null then
+          raise exception 'current_business_wallet_not_found';
+        end if;
+
+        update public.wallet_accounts
+        set pending_kobo = pending_kobo - cr.net_kobo,
+            available_kobo = available_kobo + cr.net_kobo
+        where id = w
+          and pending_kobo >= cr.net_kobo;
+
+        if not found then
+          raise exception 'business_pending_balance_insufficient';
+        end if;
+
+        insert into public.wallet_transactions
+          (wallet_id,payment_id,kind,amount_kobo,note)
+        values (w,cr.payment_id,'earning_released',cr.net_kobo,'Order delivered');
+
+        update public.commission_records
+        set settled = true
+        where id = cr.id and not settled;
+
+        if not found then
+          raise exception 'commission_already_settled';
+        end if;
+
+        insert into public.financial_audit_log(action,entity,entity_id,details)
+        values ('earnings_released','orders',new.id::text,
+          jsonb_build_object('net',cr.net_kobo,'business_id',cr.business_id,'wallet_id',w));
+      end if;
+    else
+      select coalesce(value #>> '{}','jajigo_collects')
+      into pmode from public.platform_settings
+      where key = 'payment_mode_shopping';
+
+      if pmode = 'provider_collects' then
+        select coalesce((value #>> '{}')::numeric,10)
+        into rate from public.platform_settings
+        where key = 'commission_percent_shopping';
+        rate := coalesce(rate,10);
+        comm := round(new.subtotal_kobo * rate / 100);
+
+        insert into public.commission_records
+          (order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode)
+        values (new.id,new.business_id,new.total_kobo,rate,comm,new.total_kobo-comm,'provider_collects')
+        on conflict (order_id) do nothing;
+      else
+        insert into public.financial_audit_log(action,entity,entity_id,details)
+        values ('delivered_without_payment','orders',new.id::text,
+          jsonb_build_object('total',new.total_kobo));
+      end if;
+    end if;
+  end if;
+  return new;
+end
+$function$;
+
 commit;
