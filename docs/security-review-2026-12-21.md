@@ -48,7 +48,15 @@ The Security Issues report currently flags 25 RLS-enabled tables with no policie
 - Review data: `product_reviews`, `review_photos`, `review_replies`, `review_reports`, `review_votes`, and corresponding service/shop review tables.
 - Other tables: `businesses`, `banners`, `shopping_cart_items`, `provider_days_off`, `promotion_events`.
 
-RLS enabled with no policy is fail-closed for anon/authenticated row access, even when table grants exist. The service_role bypasses RLS and can still access these tables. This is not automatically a vulnerability, but it can mean a feature is unavailable to direct Supabase clients. Before launch, classify every table as one of:
+RLS enabled with no policy is fail-closed for anon/authenticated row access, even when table grants exist. The service_role bypasses RLS and can still access these tables. This is not automatically a vulnerability, but it can mean a feature is unavailable to direct Supabase clients.
+
+### Direct table grants on no-policy tables — hardened in branch
+
+The read-only production privilege audit found that all 25 no-policy tables still had broad direct table grants to anon and authenticated, including SELECT, INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, and REFERENCES. RLS does not filter TRUNCATE, and broad grants create unnecessary latent capability even where row policies currently fail closed.
+
+The branch now adds `migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql`, which revokes all table privileges from PUBLIC, anon, and authenticated on exactly those 25 tables while preserving service_role privileges. This is deliberately least-privilege: server routes continue to use the trusted service role; client-facing direct access must receive a separately reviewed, narrow grant and RLS policy if a future feature needs it.
+
+The PostgreSQL integration fixture models the broad grants and tests that anon/authenticated lose SELECT and TRUNCATE while service_role retains SELECT on every listed table. This migration is branch-only and has not been applied to production. Before launch, classify every table as one of:
 
 1. Server-only: keep RLS enabled, no client policies, and access only through trusted server code using the service role.
 2. Public-read: add a narrowly scoped SELECT policy only for fields/data safe for public exposure.
@@ -70,7 +78,8 @@ Guide: https://supabase.com/docs/guides/auth/password-security#password-strength
 - [ ] Apply the reviewed branch migration set only after migration tracking is resolved, backup is restore-tested, and a production release is separately approved.
 - [ ] Confirm the six trigger-only functions are no longer directly executable after migration while their triggers still work.
 - [ ] Confirm the three RLS helpers continue to evaluate correctly for anon and authenticated requests.
-- [ ] Classify every no-policy table as server-only, public-read, owner/customer, or admin-only; test the intended API paths.
+- [ ] Confirm the 25 no-policy tables have direct anon/authenticated grants revoked and service_role access preserved.
+- [ ] For any future direct-client feature, add a separately reviewed narrow grant and RLS policy with ownership tests.
 - [ ] Enable and verify leaked-password protection.
 - [ ] Re-run Supabase security issues and record remaining accepted findings with rationale.
 - [ ] Keep customer/seller payouts disabled until the separate Paystack release gate is approved.
