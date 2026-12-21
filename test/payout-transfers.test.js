@@ -12,6 +12,7 @@ const {
 } = require('../payout-transfers');
 
 const secret = 'test_secret_for_signature_checks';
+const webhookSecret = 'test_webhook_signing_secret';
 const rawBody = Buffer.from('{ "event":"transfer.success", "data":{"amount":68000} }');
 
 test('legacy Paystack webhook signature verifies the exact raw bytes', () => {
@@ -23,9 +24,9 @@ test('legacy Paystack webhook signature verifies the exact raw bytes', () => {
 test('current Paystack-Signature verifies timestamped v1 signature', () => {
   const now = 1766000000;
   const timestamp = String(now);
-  const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(rawBody).digest('hex');
+  const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(rawBody).digest('hex');
   const signature = 't=' + timestamp + ',v1=whk_test:' + digest;
-  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret: secret, nowSeconds: now }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret, nowSeconds: now }), true);
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: now + 301 }), false);
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: now - 301 }), false);
 });
@@ -39,10 +40,10 @@ test('webhook signatures reject tampering and malformed signatures', () => {
 
 test('timestamped Paystack-Signature requires the dedicated webhook signing secret', () => {
   const timestamp = String(1766000000);
-  const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(rawBody).digest('hex');
+  const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(rawBody).digest('hex');
   const signature = 't=' + timestamp + ',v1=whk_test:' + digest;
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: 1766000000 }), false);
-  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret: secret, nowSeconds: 1766000000 }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret, nowSeconds: 1766000000 }), true);
 });
 
 test('only known final provider states are conclusive', () => {
@@ -109,12 +110,12 @@ test('payment webhook route accepts the timestamped Paystack-Signature header', 
   const previous = process.env.PAYSTACK_SECRET_KEY;
   const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
   process.env.PAYSTACK_SECRET_KEY = secret;
-  process.env.PAYSTACK_WEBHOOK_SECRET = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = webhookSecret;
   try {
     const route = webhookRouteHarness();
     const body = Buffer.from('{"event":"test.event"}');
     const timestamp = String(Math.floor(Date.now() / 1000));
-    const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(body).digest('hex');
+    const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(body).digest('hex');
     const res = webhookResponse();
     await route({
       rawBody: body,
@@ -157,7 +158,7 @@ test('transfer webhook verifies provider status before calling the database stat
   const previousFetch = global.fetch;
   const calls = [];
   process.env.PAYSTACK_SECRET_KEY = secret;
-  process.env.PAYSTACK_WEBHOOK_SECRET = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = webhookSecret;
   global.fetch = async (url, options) => {
     calls.push({ url, options });
     return {
@@ -190,7 +191,7 @@ test('transfer webhook verifies provider status before calling the database stat
       data: { reference: 'jajigo_wd_test_transfer_1234' }
     }));
     const timestamp = String(Math.floor(Date.now() / 1000));
-    const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(body).digest('hex');
+    const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(body).digest('hex');
     const res = webhookResponse();
     await route({
       rawBody: body,
