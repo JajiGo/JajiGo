@@ -34,7 +34,7 @@ function setup(db) {
 function req(id=''){return {user:{id:'owner-1'},query:{},body:{},get:n=>n==='x-business-id'?id:''};}
 function res(){return {statusCode:200,body:null,status(c){this.statusCode=c;return this;},json(b){this.body=b;return this;}};}
 const businesses=[
- {id:'service-a',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-01'},
+ {id:'service-a',owner_id:'owner-1',marketplace:'services',verification:'approved',custom_type:'Electrical services',created_at:'2026-01-01'},
  {id:'service-b',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-02'},
  {id:'shop-a',owner_id:'owner-1',marketplace:'shopping',verification:'approved',created_at:'2026-01-03'},
  {id:'other-service',owner_id:'owner-2',marketplace:'services',verification:'approved',created_at:'2026-01-04'}
@@ -42,6 +42,12 @@ const businesses=[
 test('provider dashboard requires explicit service business selection',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req(),res()),e=>e.status===409 && /BUSINESS_SELECTION_REQUIRED/.test(e.message));
+});
+test('provider summary exposes the selected custom business category',async()=>{
+ const route=setup(makeDb({businesses,service_bookings:[]})).get('GET /api/provider/summary'), out=res();
+ await route(req('service-a'),out);
+ assert.equal(out.body.provider.type,'Electrical services');
+ assert.equal(out.body.provider.business_type_id,null);
 });
 test('provider earnings include only the selected service business',async()=>{
  const calls=[];
