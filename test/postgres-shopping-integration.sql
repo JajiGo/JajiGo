@@ -354,6 +354,13 @@ begin
         and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'unsupported-scope refund did not create exactly one matching wallet ledger entry';
   end if;
+  if (select count(*) from customer_refunds cr
+      join payment_records pr on pr.id=cr.payment_id
+      where pr.reference='REFUND-RETRY-1'
+        and cr.kind='unsupported_payment_scope'
+        and cr.amount_kobo=1200) <> 1 then
+    raise exception 'unsupported-scope refund did not create exactly one customer refund record';
+  end if;
 end
 $refund_retry$;
 
@@ -431,6 +438,13 @@ begin
         and wt.amount_kobo=1500
         and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'underpaid payment did not create exactly one matching actual-amount ledger entry';
+  end if;
+  if (select count(*) from customer_refunds cr
+      join payment_records pr on pr.id=cr.payment_id
+      where pr.reference='UNDERPAID-REFUND-1'
+        and cr.kind='payment_amount_mismatch'
+        and cr.amount_kobo=1500) <> 1 then
+    raise exception 'underpaid payment did not create exactly one customer refund record';
   end if;
   if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000002') then
     raise exception 'underpaid order incorrectly created seller earnings';
