@@ -25,7 +25,7 @@ test('current Paystack-Signature verifies timestamped v1 signature', () => {
   const timestamp = String(now);
   const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(rawBody).digest('hex');
   const signature = 't=' + timestamp + ',v1=whk_test:' + digest;
-  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: now }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret: secret, nowSeconds: now }), true);
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: now + 301 }), false);
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: now - 301 }), false);
 });
@@ -35,6 +35,14 @@ test('webhook signatures reject tampering and malformed signatures', () => {
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature: '0'.repeat(128), secret }), false);
   assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret: '' }), false);
   assert.equal(verifyPaystackWebhookSignature({ rawBody: null, signature, secret }), false);
+});
+
+test('timestamped Paystack-Signature requires the dedicated webhook signing secret', () => {
+  const timestamp = String(1766000000);
+  const digest = crypto.createHmac('sha512', secret).update(timestamp + '.').update(rawBody).digest('hex');
+  const signature = 't=' + timestamp + ',v1=whk_test:' + digest;
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds: 1766000000 }), false);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret: secret, nowSeconds: 1766000000 }), true);
 });
 
 test('only known final provider states are conclusive', () => {
@@ -99,7 +107,9 @@ function webhookResponse() {
 
 test('payment webhook route accepts the timestamped Paystack-Signature header', async () => {
   const previous = process.env.PAYSTACK_SECRET_KEY;
+  const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
   process.env.PAYSTACK_SECRET_KEY = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = secret;
   try {
     const route = webhookRouteHarness();
     const body = Buffer.from('{"event":"test.event"}');
@@ -115,6 +125,8 @@ test('payment webhook route accepts the timestamped Paystack-Signature header', 
   } finally {
     if (previous === undefined) delete process.env.PAYSTACK_SECRET_KEY;
     else process.env.PAYSTACK_SECRET_KEY = previous;
+    if (previousWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    else process.env.PAYSTACK_WEBHOOK_SECRET = previousWebhookSecret;
   }
 });
 
@@ -141,9 +153,11 @@ test('payment webhook route retains legacy signature support and rejects invalid
 
 test('transfer webhook verifies provider status before calling the database state machine', async () => {
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
   const previousFetch = global.fetch;
   const calls = [];
   process.env.PAYSTACK_SECRET_KEY = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = secret;
   global.fetch = async (url, options) => {
     calls.push({ url, options });
     return {
@@ -199,6 +213,8 @@ test('transfer webhook verifies provider status before calling the database stat
   } finally {
     if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
     else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    if (previousWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    else process.env.PAYSTACK_WEBHOOK_SECRET = previousWebhookSecret;
     global.fetch = previousFetch;
   }
 });
