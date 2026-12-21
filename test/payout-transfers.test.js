@@ -38,6 +38,23 @@ test('webhook signatures reject tampering and malformed signatures', () => {
   assert.equal(verifyPaystackWebhookSignature({ rawBody: null, signature, secret }), false);
 });
 
+test('timestamped Paystack-Signature accepts either key during webhook-secret rotation', () => {
+  const timestamp = String(1766000000);
+  const oldDigest = crypto.createHmac('sha512', 'old_webhook_secret').update(timestamp + '.').update(rawBody).digest('hex');
+  const activeDigest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(rawBody).digest('hex');
+  const signature = 't=' + timestamp + ',v1=whk_old:' + oldDigest + ',v1=whk_active:' + activeDigest;
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecrets: ['old_webhook_secret', webhookSecret], nowSeconds: 1766000000 }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecret, nowSeconds: 1766000000 }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature, webhookSecrets: ['unrelated_secret'], nowSeconds: 1766000000 }), false);
+});
+
+test('timestamped Paystack-Signature rejects duplicate timestamps and malformed key IDs', () => {
+  const timestamp = String(1766000000);
+  const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(rawBody).digest('hex');
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature: 't=' + timestamp + ',t=' + timestamp + ',v1=whk_active:' + digest, webhookSecret, nowSeconds: 1766000000 }), false);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signature: 't=' + timestamp + ',v1=bad-key:' + digest, webhookSecret, nowSeconds: 1766000000 }), false);
+});
+
 test('timestamped Paystack-Signature requires the dedicated webhook signing secret', () => {
   const timestamp = String(1766000000);
   const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(rawBody).digest('hex');
