@@ -316,3 +316,42 @@ returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigge
 create trigger orders_cancel_money_trg
 after update of status on public.orders
 for each row execute function public.orders_cancel_money();
+
+
+-- Production-like grants for the 25 RLS-enabled tables currently lacking
+-- policies. This models broad legacy grants so the hardening migration can
+-- prove it removes direct API access without removing service_role access.
+create table if not exists public.banners (id uuid primary key default gen_random_uuid());
+create table if not exists public.businesses (id uuid primary key default gen_random_uuid());
+create table if not exists public.complaint_events (id uuid primary key default gen_random_uuid());
+create table if not exists public.complaint_messages (id uuid primary key default gen_random_uuid());
+create table if not exists public.complaint_photos (id uuid primary key default gen_random_uuid());
+create table if not exists public.complaints (id uuid primary key default gen_random_uuid());
+create table if not exists public.customer_refunds (id uuid primary key default gen_random_uuid());
+create table if not exists public.moderation_log (id uuid primary key default gen_random_uuid());
+create table if not exists public.product_reviews (id uuid primary key default gen_random_uuid());
+create table if not exists public.promotion_events (id uuid primary key default gen_random_uuid());
+create table if not exists public.provider_days_off (id uuid primary key default gen_random_uuid());
+create table if not exists public.review_photos (id uuid primary key default gen_random_uuid());
+create table if not exists public.review_replies (id uuid primary key default gen_random_uuid());
+create table if not exists public.review_reports (id uuid primary key default gen_random_uuid());
+create table if not exists public.review_votes (id uuid primary key default gen_random_uuid());
+create table if not exists public.service_review_photos (id uuid primary key default gen_random_uuid());
+create table if not exists public.service_review_replies (id uuid primary key default gen_random_uuid());
+create table if not exists public.service_review_reports (id uuid primary key default gen_random_uuid());
+create table if not exists public.service_reviews (id uuid primary key default gen_random_uuid());
+create table if not exists public.shop_review_photos (id uuid primary key default gen_random_uuid());
+create table if not exists public.shop_review_replies (id uuid primary key default gen_random_uuid());
+create table if not exists public.shop_review_reports (id uuid primary key default gen_random_uuid());
+create table if not exists public.shopping_cart_items (id uuid primary key default gen_random_uuid());
+create table if not exists public.user_identity (id uuid primary key default gen_random_uuid());
+create table if not exists public.verification_documents (id uuid primary key default gen_random_uuid());
+do $unpolicyed_table_fixture$
+declare t text;
+begin
+  foreach t in array array['banners', 'businesses', 'complaint_events', 'complaint_messages', 'complaint_photos', 'complaints', 'customer_refunds', 'moderation_log', 'product_reviews', 'promotion_events', 'provider_days_off', 'review_photos', 'review_replies', 'review_reports', 'review_votes', 'service_review_photos', 'service_review_replies', 'service_review_reports', 'service_reviews', 'shop_review_photos', 'shop_review_replies', 'shop_review_reports', 'shopping_cart_items', 'user_identity', 'verification_documents'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('grant all privileges on table public.%I to public, anon, authenticated, service_role', t);
+  end loop;
+end
+$unpolicyed_table_fixture$;
