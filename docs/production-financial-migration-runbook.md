@@ -5,6 +5,7 @@
 - The connected production Supabase migration history currently ends at `20261209172535 shop_review_photos`.
 - The financial and multi-business SQL files below are present in the repository's custom `migrations/` directory but are not recorded as applied in production.
 - The repository currently has no `supabase/config.toml`, no `supabase/migrations/` directory, and no package script that applies these SQL files. Do not assume `supabase db push` will discover this custom directory.
+- Several files share the same eight-digit date prefix (for example, three `20261215` files and four `20261216` files), while production migration history uses unique 14-digit versions. Directly treating these filenames as Supabase migration versions would create duplicate version identifiers. A release owner must first establish a unique version mapping and a supported tracking workflow; do not hand-edit Supabase's migration ledger casually.
 - The branch's Node/PostgreSQL CI is a test environment, not a production migration rehearsal against a restored production backup.
 - Production remains unchanged. This document is a release plan only.
 
