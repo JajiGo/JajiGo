@@ -36,7 +36,7 @@ Before enabling transfers, confirm:
 2. Transfers are enabled for the correct live integration and its balance can cover the transfer amount plus fees.
 3. Bank list and account-resolution endpoints return the selected Nigerian bank and beneficiary's registered account name.
 4. An HTTPS webhook endpoint is configured for the same environment. Test and live webhook settings are separate.
-5. The current webhook signing secret is stored as a Render secret, never in browser code or Git. Prefer timestamped Paystack-Signature verification when available; retain legacy x-paystack-signature verification only while required.
+5. Store two distinct server-only Render secrets: `PAYSTACK_SECRET_KEY` for Paystack API requests and legacy `X-Paystack-Signature` verification, and `PAYSTACK_WEBHOOK_SECRET` for the current timestamped `Paystack-Signature` header (`whsec_`). Never put either secret in browser code or Git. The timestamped header must be verified with the dedicated webhook signing secret, not the API secret key. Retain legacy signature verification only while Paystack still sends it.
 
 ## Required withdrawal lifecycle
 
@@ -68,7 +68,7 @@ Before enabling transfers, confirm:
 
 ## Security and operational gates
 
-- Paystack secret keys and webhook signing secrets are server-only Render secrets.
+- `PAYSTACK_SECRET_KEY` (`sk_`) and `PAYSTACK_WEBHOOK_SECRET` (`whsec_`) are separate server-only Render secrets. The current timestamped `Paystack-Signature` is verified only with `PAYSTACK_WEBHOOK_SECRET`; legacy `X-Paystack-Signature` is verified with `PAYSTACK_SECRET_KEY`.
 - Webhook signatures are checked against exact raw request bytes with constant-time comparison. The current timestamped Paystack-Signature format is supported with a five-minute clock-skew window, alongside legacy x-paystack-signature compatibility.
 - The current branch deduplicates webhook deliveries by SHA-256 of the exact raw request body; the database also locks the withdrawal row before applying a state transition.
 - Only service-role database functions mutate transfer state. Admin identity and every state transition are written to the financial audit log.
