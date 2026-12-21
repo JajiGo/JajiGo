@@ -161,7 +161,7 @@ $function$;
 -- These SECURITY DEFINER functions must only be callable by the trusted
 -- server-side service role, never directly by public browser clients.
 revoke all on function public.request_seller_withdrawal(uuid, bigint, text, text, text)
-  from public, anon, authenticated;
+  from public, anon, authenticated, service_role;
 revoke all on function public.decide_withdrawal(uuid, uuid, text, text)
   from public, anon, authenticated;
 grant execute on function public.decide_withdrawal(uuid, uuid, text, text)
