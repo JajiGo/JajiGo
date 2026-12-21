@@ -27,22 +27,34 @@ function safeHexEqual(expected, supplied) {
  * Supports the current Paystack-Signature format and the legacy
  * x-paystack-signature header. Always verify the original raw request bytes.
  */
-function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSecret, nowSeconds = Math.floor(Date.now() / 1000) }) {
+function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSecret, webhookSecrets, nowSeconds = Math.floor(Date.now() / 1000) }) {
   if (!signature || typeof signature !== 'string') return false;
   let body;
   try { body = asBuffer(rawBody); } catch (_) { return false; }
 
-  if (signature.includes('t=') && signature.includes('v1=')) {
-    // Paystack's current timestamped header uses its dedicated whsec_ signing secret.
-    if (!webhookSecret || typeof webhookSecret !== 'string') return false;
+  if (signature.includes('t=') || signature.includes('v1=')) {
+    // Paystack may send two v1 values while a signing secret is being rotated.
+    const secrets = [...new Set([...(Array.isArray(webhookSecrets) ? webhookSecrets : []), webhookSecret]
+      .filter(value => typeof value === 'string' && value.length > 0))];
+    if (!secrets.length) return false;
     const fields = signature.split(',').map(x => x.trim());
-    const timestampField = fields.find(x => x.startsWith('t='));
-    const timestamp = timestampField && Number(timestampField.slice(2));
-    if (!Number.isInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
-    const signed = fields.filter(x => x.startsWith('v1=')).map(x => x.slice(3).split(':').pop());
-    const expected = crypto.createHmac('sha512', webhookSecret)
-      .update(String(timestamp) + '.').update(body).digest('hex');
-    return signed.some(value => safeHexEqual(expected, value));
+    const timestampFields = fields.filter(x => x.startsWith('t='));
+    if (timestampFields.length !== 1 || !/^t=\\d+$/.test(timestampFields[0])) return false;
+    const timestamp = Number(timestampFields[0].slice(2));
+    if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
+    const signatureFields = fields.filter(x => x.startsWith('v1='));
+    if (!signatureFields.length) return false;
+    const supplied = [];
+    for (const field of signatureFields) {
+      const match = /^v1=(whk_[A-Za-z0-9_-]+):([a-f0-9]{128})$/i.exec(field);
+      if (!match) return false;
+      supplied.push(match[2]);
+    }
+    const message = Buffer.concat([Buffer.from(String(timestamp) + '.', 'ascii'), body]);
+    return secrets.some(candidate => {
+      const expected = crypto.createHmac('sha512', candidate).update(message).digest('hex');
+      return supplied.some(value => safeHexEqual(expected, value));
+    });
   }
 
   // Legacy X-Paystack-Signature is signed with the API secret key (sk_).
