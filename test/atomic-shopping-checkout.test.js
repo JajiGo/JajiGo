@@ -90,6 +90,7 @@ test('paid-order cancellation rolls back if seller pending earnings cannot be re
   );
   assert.match(refundMigration, /create or replace function public\.orders_cancel_money/);
   assert.match(refundMigration, /pending_kobo >= cr\.net_kobo/);
+  assert.match(refundMigration, /join public\.businesses b[\s\S]*b\.owner_id = wa\.owner_id/);
   assert.match(refundMigration, /get diagnostics reversed = row_count/i);
   assert.match(refundMigration, /if reversed <> 1 then[\s\S]*raise exception/i);
   assert.ok(refundMigration.indexOf('raise exception') < refundMigration.indexOf('perform refund_to_wallet'));
@@ -109,6 +110,7 @@ test('wallet credit for all checkout orders is one atomic database transaction',
   assert.match(creditMigration, /order by o\.id[\s\S]*for update of o/i);
   assert.match(creditMigration, /from public\.wallet_accounts[\s\S]*for update/i);
   assert.ok(creditMigration.indexOf('perform wa.id') < creditMigration.indexOf('v_wallet_id := public.customer_wallet_id'));
+  assert.match(creditMigration, /join public\.businesses b[\s\S]*b\.owner_id = wa\.owner_id/);
   assert.match(creditMigration, /v_settlement := public\.settle_credit_order/);
   assert.match(creditMigration, /grant execute[\s\S]*to service_role/i);
   assert.match(payments, /db\.rpc\('apply_shopping_checkout_credit'/);
