@@ -43,7 +43,12 @@ begin
 end
 $first_migration_paid_guard$;
 
+\i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261215_restrict_trigger_function_execution.sql
+\i migrations/20261216_atomic_shopping_checkout.sql
+\i migrations/20261216_atomic_shopping_checkout_credit.sql
+\i migrations/20261216_cancel_shopping_order_atomic.sql
+\i migrations/20261216_guard_paid_order_refund_reversal.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
 
 -- Seed a legacy paid withdrawal before adding transfer evidence columns.
@@ -57,8 +62,9 @@ insert into withdrawal_requests(
 
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 \i migrations/20261217_verified_withdrawal_bank_details.sql
-\i migrations/20261215_fix_payment_settlement_lock_order.sql
+\i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
+\i migrations/20261220_available_wallet_reconciliation_report.sql
 
 do $legacy_withdrawal_metadata_only$
 begin
@@ -74,11 +80,6 @@ begin
   end if;
 end
 $legacy_withdrawal_metadata_only$;
-\i migrations/20261218_pending_wallet_reconciliation_report.sql
-\i migrations/20261216_atomic_shopping_checkout.sql
-\i migrations/20261216_cancel_shopping_order_atomic.sql
-\i migrations/20261216_guard_paid_order_refund_reversal.sql
-\i migrations/20261216_atomic_shopping_checkout_credit.sql
 
 -- Seed one customer and two approved Shopping businesses.
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000001');
