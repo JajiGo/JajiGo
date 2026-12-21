@@ -486,8 +486,8 @@ begin
 
   select * into wr from public.withdrawal_requests where id=p_id for update;
   if not found then raise exception 'not found'; end if;
-  if wr.status <> 'pending' then raise exception 'already_decided'; end if;
   if p_action='paid' then raise exception 'payout_transfer_required'; end if;
+  if wr.status not in ('pending','approved') then raise exception 'already_decided'; end if;
   if wr.transfer_status in ('pending','otp','received','unknown') then
     raise exception 'transfer_in_progress';
   end if;
@@ -497,7 +497,8 @@ begin
 
   update public.withdrawal_requests
   set status='rejected',admin_note=btrim(p_note),funds_released_at=coalesce(funds_released_at,now())
-  where id=p_id;
+  where id=p_id and status in ('pending','approved');
+  if not found then raise exception 'already_decided'; end if;
 
   update public.wallet_accounts
   set available_kobo=available_kobo+wr.amount_kobo
