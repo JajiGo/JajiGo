@@ -590,7 +590,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         p_transfer_code: transfer.transfer_code || null,
         p_amount_kobo: Number(transfer.amount),
         p_currency: String(transfer.currency || '').toUpperCase(),
-        p_account_number: String(details.account_number || '').replace(/\\D/g, ''),
+        p_account_number: String(details.account_number || '').replace(/\D/g, ''),
         p_bank_code: verifiedBankCode,
         p_transfer_status: String(transfer.status || '')
       });
