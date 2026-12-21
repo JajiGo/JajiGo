@@ -27,23 +27,26 @@ function safeHexEqual(expected, supplied) {
  * Supports the current Paystack-Signature format and the legacy
  * x-paystack-signature header. Always verify the original raw request bytes.
  */
-function verifyPaystackWebhookSignature({ rawBody, signature, secret, nowSeconds = Math.floor(Date.now() / 1000) }) {
-  if (!secret || typeof secret !== 'string') return false;
+function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSecret, nowSeconds = Math.floor(Date.now() / 1000) }) {
   if (!signature || typeof signature !== 'string') return false;
   let body;
   try { body = asBuffer(rawBody); } catch (_) { return false; }
 
   if (signature.includes('t=') && signature.includes('v1=')) {
+    // Paystack's current timestamped header uses its dedicated whsec_ signing secret.
+    if (!webhookSecret || typeof webhookSecret !== 'string') return false;
     const fields = signature.split(',').map(x => x.trim());
     const timestampField = fields.find(x => x.startsWith('t='));
     const timestamp = timestampField && Number(timestampField.slice(2));
     if (!Number.isInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
     const signed = fields.filter(x => x.startsWith('v1=')).map(x => x.slice(3).split(':').pop());
-    const expected = crypto.createHmac('sha512', secret)
+    const expected = crypto.createHmac('sha512', webhookSecret)
       .update(String(timestamp) + '.').update(body).digest('hex');
     return signed.some(value => safeHexEqual(expected, value));
   }
 
+  // Legacy X-Paystack-Signature is signed with the API secret key (sk_).
+  if (!secret || typeof secret !== 'string') return false;
   const expected = crypto.createHmac('sha512', secret).update(body).digest('hex');
   return safeHexEqual(expected, signature);
 }
