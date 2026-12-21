@@ -78,6 +78,9 @@ begin
 
     perform wa.id
     from public.wallet_accounts wa
+    join public.businesses b
+      on b.id = wa.business_id
+     and b.owner_id = wa.owner_id
     where wa.business_id in (
       select distinct o.business_id
       from public.orders o
