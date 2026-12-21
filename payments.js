@@ -8,6 +8,7 @@ const { verifyPaystackWebhookSignature, normalizeTransferStatus, assertVerifiedT
 module.exports = function payments({ app, db, requireAuth, requireRole, wrap, validate, payoutsEnabled = false }) {
   const KEY = process.env.PAYSTACK_SECRET_KEY;                    // Paystack API secret (sk_), server-only
   const WEBHOOK_SECRET = process.env.PAYSTACK_WEBHOOK_SECRET;       // Paystack webhook signing secret (whsec_), server-only
+  const WEBHOOK_SECRET_PREVIOUS = process.env.PAYSTACK_WEBHOOK_SECRET_PREVIOUS; // Optional overlap key during rotation
   const APP_URL = (process.env.APP_URL || 'https://jajigo.onrender.com').replace(/\/$/, '');
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
   const uuid = (v) => { if (!z.string().uuid().safeParse(v).success) throw fail(400, 'Invalid id'); return v; };
@@ -646,7 +647,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/payments/webhook', wrap(async (req, res) => {
     if (!KEY || !req.rawBody) return res.sendStatus(503);
     const sig = String(req.headers['paystack-signature'] || req.headers['x-paystack-signature'] || '');
-    if (!verifyPaystackWebhookSignature({ rawBody: req.rawBody, signature: sig, secret: KEY, webhookSecret: WEBHOOK_SECRET })) {
+    if (!verifyPaystackWebhookSignature({ rawBody: req.rawBody, signature: sig, secret: KEY, webhookSecret: WEBHOOK_SECRET, webhookSecrets: [WEBHOOK_SECRET, WEBHOOK_SECRET_PREVIOUS] })) {
       return res.sendStatus(401);
     }
     const ev = req.body || {};
