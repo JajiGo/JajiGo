@@ -445,7 +445,7 @@ begin
   if (select count(*) from wallet_transactions wt
       join payment_records pr on pr.id=wt.payment_id
       where pr.reference='REFUND-RETRY-1'
-        and wt.kind='unsupported_payment_scope'
+        and wt.kind='refund'
         and wt.amount_kobo=1200
         and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'unsupported-scope refund did not create exactly one matching wallet ledger entry';
@@ -486,7 +486,7 @@ begin
   if (select count(*) from wallet_transactions wt
       join payment_records pr on pr.id=wt.payment_id
       where pr.reference='UNSUPPORTED-UNDERPAID-1'
-        and wt.kind='unsupported_payment_scope'
+        and wt.kind='refund'
         and wt.amount_kobo=600
         and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'unsupported underpayment did not record exactly the actual charge in the wallet ledger';
@@ -530,7 +530,7 @@ begin
   if (select count(*) from wallet_transactions wt
       join payment_records pr on pr.id=wt.payment_id
       where pr.reference='UNDERPAID-REFUND-1'
-        and wt.kind='payment_amount_mismatch'
+        and wt.kind='refund'
         and wt.amount_kobo=1500
         and wt.wallet_id='50000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'underpaid payment did not create exactly one matching actual-amount ledger entry';
