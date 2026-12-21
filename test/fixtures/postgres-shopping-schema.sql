@@ -170,29 +170,6 @@ create unique index one_refund_per_payment
   on public.customer_refunds(payment_id)
   where payment_id is not null and kind <> 'order_cancelled';
 
-create table public.customer_refunds (
-  id uuid primary key default gen_random_uuid(),
-  customer_id uuid not null references public.profiles(id),
-  order_id uuid references public.orders(id),
-  payment_id uuid references public.payment_records(id),
-  amount_kobo bigint not null check (amount_kobo > 0),
-  kind text not null check (kind = any (array[
-    'order_cancelled'::text,
-    'late_payment'::text,
-    'duplicate_payment'::text,
-    'payment_mismatch'::text
-  ])),
-  reason text,
-  created_at timestamptz not null default now()
-);
-create index customer_refunds_customer_id_created_at_idx
-  on public.customer_refunds(customer_id, created_at);
-create unique index one_refund_per_cancelled_order
-  on public.customer_refunds(order_id) where kind='order_cancelled';
-create unique index one_refund_per_payment
-  on public.customer_refunds(payment_id)
-  where payment_id is not null and kind <> 'order_cancelled';
-
 create table public.financial_audit_log (
   id uuid primary key default gen_random_uuid(),
   action text not null,
