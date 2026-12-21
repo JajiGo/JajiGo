@@ -568,6 +568,18 @@ nav.tabs a.on{animation:jg-soft-pop .24s ease-out}
 }
 @media(prefers-reduced-motion:reduce){.statusbar div,.statusbar div.on{animation:none;transition:none}}
 
+
+/* Notification bell gives one restrained cue when unread alerts arrive. */
+@keyframes jg-bell-ring{
+ 0%,100%{transform:rotate(0)}
+ 18%{transform:rotate(13deg)}
+ 36%{transform:rotate(-11deg)}
+ 54%{transform:rotate(8deg)}
+ 72%{transform:rotate(-5deg)}
+}
+.iconbtn.has-unread{transform-origin:50% 12%;animation:jg-bell-ring .72s ease-in-out 1}
+@media(prefers-reduced-motion:reduce){.iconbtn.has-unread{animation:none}}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
@@ -1178,7 +1190,7 @@ if(!S.t){fc.style.display='none';fo.style.display='none';if(nb)nb.style.display=
 if(!force&&Date.now()-BC.t<20000){return}BC.t=Date.now();
 try{const c=await api('/shopping/cart');const n=c.items.reduce((s,i)=>s+i.quantity,0);cb.textContent=n;fc.style.display=n?'flex':'none'}catch(x){}
 try{const o=await api('/shopping/orders');const a=o.orders.filter(x=>!['completed','cancelled','rejected'].includes(x.status)).length;ob.textContent=a;fo.style.display=a?'flex':'none'}catch(x){}
-try{const n=await api('/notifications');BC.unread=n.unread;if(nb){nb.textContent=n.unread;nb.style.display=n.unread?'flex':'none'}}catch(x){}}
+try{const n=await api('/notifications');BC.unread=n.unread;if(nb){nb.textContent=n.unread;nb.style.display=n.unread?'flex':'none';const bell=nb.closest('.iconbtn');if(bell)bell.classList.toggle('has-unread',n.unread>0)}}catch(x){}}
 async function businessPicker(marketplace){
  const me=await api('/me'), list=(me.businesses||[]).filter(b=>b.marketplace===marketplace);
  if(!list.length)return '<div class="card">No business found for this dashboard. Add one from your profile.</div>';
