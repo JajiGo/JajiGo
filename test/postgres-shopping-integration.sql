@@ -9,8 +9,19 @@ create or replace function public.request_seller_withdrawal(
 ) returns uuid language sql as $fixture_stub$
   select null::uuid
 $fixture_stub$;
+-- Match production: the legacy RPC had an explicit service_role grant.
+grant execute on function public.request_seller_withdrawal(uuid,bigint,text,text,text) to service_role;
 
 \i migrations/20261215_enable_multiple_businesses_per_owner.sql
+
+do $legacy_seller_rpc_is_disabled$
+begin
+  if has_function_privilege('service_role',
+      'public.request_seller_withdrawal(uuid,bigint,text,text,text)','EXECUTE') then
+    raise exception 'legacy seller withdrawal RPC remains executable by service_role';
+  end if;
+end
+$legacy_seller_rpc_is_disabled$;
 
 -- The first multi-business migration must already reject manual paid status;
 -- there must be no unsafe window before the later Paystack state-machine file.
