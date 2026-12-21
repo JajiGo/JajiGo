@@ -20,6 +20,20 @@ alter table public.customer_refunds
     'unsupported_payment_scope'::text
   ]));
 
+-- The settlement function below can issue this refund reason. Keep the
+-- production customer_refunds CHECK constraint compatible before replacing it.
+alter table public.customer_refunds
+  drop constraint if exists customer_refunds_kind_check;
+alter table public.customer_refunds
+  add constraint customer_refunds_kind_check
+  check (kind = any (array[
+    'order_cancelled'::text,
+    'late_payment'::text,
+    'duplicate_payment'::text,
+    'payment_mismatch'::text,
+    'unsupported_payment_scope'::text
+  ]));
+
 create or replace function public.settle_payment(
   p_reference text,
   p_amount bigint,
