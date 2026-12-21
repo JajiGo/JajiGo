@@ -86,9 +86,11 @@ insert into withdrawal_requests(
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 
 -- Approved legacy withdrawals can still be safely rejected before a transfer starts.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000097')
+on conflict do nothing;
 insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
 values ('50000000-0000-0000-0000-0000000000b2',
-        '10000000-0000-0000-0000-000000000099',null,500,0);
+        '10000000-0000-0000-0000-000000000097',null,500,0);
 insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
 values ('80000000-0000-0000-0000-000000000097',
         '50000000-0000-0000-0000-0000000000b2',500,'approved');
