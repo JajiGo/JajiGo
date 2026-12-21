@@ -19,6 +19,21 @@ alter table public.customer_refunds
     'payment_amount_mismatch'::text
   ]));
 
+-- The settlement function below introduces payment_amount_mismatch.
+-- Expand the live refund-reason constraint before any such refund can execute.
+alter table public.customer_refunds
+  drop constraint if exists customer_refunds_kind_check;
+alter table public.customer_refunds
+  add constraint customer_refunds_kind_check
+  check (kind = any (array[
+    'order_cancelled'::text,
+    'late_payment'::text,
+    'duplicate_payment'::text,
+    'payment_mismatch'::text,
+    'unsupported_payment_scope'::text,
+    'payment_amount_mismatch'::text
+  ]));
+
 create or replace function public.settle_payment(
   p_reference text,
   p_amount bigint,
