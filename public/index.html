@@ -494,6 +494,51 @@ nav.tabs a:active{transform:scale(.96)}
 body{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 @media(prefers-reduced-motion:reduce){nav.tabs a{transition:none}}
 
+
+/* Lightweight shared motion layer: subtle, mobile-first, and accessible. */
+@keyframes jg-rise-in{
+ from{opacity:0;transform:translate3d(0,10px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+@keyframes jg-soft-pop{
+ 0%{transform:scale(.97);opacity:.75}
+ 65%{transform:scale(1.015)}
+ 100%{transform:scale(1);opacity:1}
+}
+@keyframes jg-check-glow{
+ 0%{box-shadow:0 0 0 0 rgba(196,154,82,0)}
+ 45%{box-shadow:0 0 0 5px rgba(196,154,82,.12)}
+ 100%{box-shadow:0 0 0 0 rgba(196,154,82,0)}
+}
+#app>.sl,#app>.trust,#app>.whybar,#app>.card,#app>.vcard,
+#app>.grid2>.pcard,#app>.grid2>.vcard{
+ animation:jg-rise-in .34s cubic-bezier(.2,.7,.25,1) both;
+}
+#app>.grid2>.pcard:nth-child(2),#app>.grid2>.vcard:nth-child(2){animation-delay:35ms}
+#app>.grid2>.pcard:nth-child(3),#app>.grid2>.vcard:nth-child(3){animation-delay:70ms}
+#app>.grid2>.pcard:nth-child(4),#app>.grid2>.vcard:nth-child(4){animation-delay:105ms}
+.pcard,.vcard,.cat,.trust,.whybar{
+ transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;
+}
+.pcard:active,.vcard:active,.cat:active{
+ transform:scale(.985);
+}
+.btn,.gsb,.fl-cart,.fl-order,.fl-ai{
+ transition:transform .18s ease,filter .18s ease,box-shadow .18s ease;
+}
+.btn:active,.gsb:active,.fl-cart:active,.fl-order:active,.fl-ai:active{
+ transform:scale(.96);
+ filter:brightness(.98);
+}
+nav.tabs a.on{animation:jg-soft-pop .24s ease-out}
+.toast.show{animation:jg-check-glow .55s ease-out}
+@media(prefers-reduced-motion:reduce){
+ #app>.sl,#app>.trust,#app>.whybar,#app>.card,#app>.vcard,
+ #app>.grid2>.pcard,#app>.grid2>.vcard,
+ nav.tabs a.on,.toast.show{animation:none}
+ .pcard,.vcard,.cat,.trust,.whybar,.btn,.gsb,.fl-cart,.fl-order,.fl-ai{transition:none}
+}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
