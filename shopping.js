@@ -400,7 +400,8 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const { data } = await db.from('orders').select('status, payment_status, subtotal_kobo, created_at').eq('business_id', shop.id);
     const counts = {}; let sales = 0;
     for (const o of data || []) { counts[o.status] = (counts[o.status] || 0) + 1; if (o.payment_status === 'paid' && ['delivered', 'completed'].includes(o.status)) sales += Number(o.subtotal_kobo || 0); }
-    res.json({ shop: { id: shop.id, name: shop.name }, order_counts: counts, total_sales_kobo: sales });
+    const businessType = (shop.provider_business_types && shop.provider_business_types.name) || shop.custom_type || 'Shop';
+    res.json({ shop: { id: shop.id, name: shop.name, business_type: businessType, business_type_id: shop.business_type_id || null, custom_type: shop.custom_type || null }, order_counts: counts, total_sales_kobo: sales });
   }));
 
 
