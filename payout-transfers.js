@@ -39,7 +39,7 @@ function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSec
     if (!secrets.length) return false;
     const fields = signature.split(',').map(x => x.trim());
     const timestampFields = fields.filter(x => x.startsWith('t='));
-    if (timestampFields.length !== 1 || !/^t=\\d+$/.test(timestampFields[0])) return false;
+    if (timestampFields.length !== 1 || !/^t=\d+$/.test(timestampFields[0])) return false;
     const timestamp = Number(timestampFields[0].slice(2));
     if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
     const signatureFields = fields.filter(x => x.startsWith('v1='));
