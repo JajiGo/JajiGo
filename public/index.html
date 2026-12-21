@@ -550,6 +550,24 @@ nav.tabs a.on{animation:jg-soft-pop .24s ease-out}
 #flc.jg-cart-bump{animation:jg-cart-bump .38s ease-out}
 @media(prefers-reduced-motion:reduce){.padd.jg-added,#flc.jg-cart-bump{animation:none}}
 
+
+/* Calm order-progress reveal; status values remain server-rendered and authoritative. */
+.statusbar div{
+ transform-origin:left center;
+ transition:background-color .25s ease,opacity .25s ease;
+}
+.statusbar div.on{
+ animation:jg-status-fill .38s cubic-bezier(.2,.7,.25,1) both;
+}
+.statusbar div.on:nth-child(2){animation-delay:45ms}
+.statusbar div.on:nth-child(3){animation-delay:90ms}
+.statusbar div.on:nth-child(4){animation-delay:135ms}
+@keyframes jg-status-fill{
+ from{transform:scaleX(.35);opacity:.55}
+ to{transform:scaleX(1);opacity:1}
+}
+@media(prefers-reduced-motion:reduce){.statusbar div,.statusbar div.on{animation:none;transition:none}}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
