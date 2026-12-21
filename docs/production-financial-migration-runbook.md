@@ -1,5 +1,9 @@
 # Production financial migration and release runbook
 
+## Migration history reference
+
+See [migration history and proposed version map](migration-history-version-map.md) for the exact 19-version production ledger and unique proposed identifiers for the 14 branch migrations. This is a planning manifest only; it does not authorize a production migration.
+
 ## Current verified position
 
 - The connected production Supabase migration history currently ends at `20261209172535 shop_review_photos`.
