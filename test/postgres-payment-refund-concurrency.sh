@@ -104,6 +104,15 @@ begin
         and wt.wallet_id = '50000000-0000-0000-0000-000000000301') <> 1 then
     raise exception 'duplicate payment refund must create exactly one matching customer wallet ledger entry';
   end if;
+  if (select count(*)
+      from customer_refunds cr
+      join payment_records pr on pr.id = cr.payment_id
+      where pr.reference in ('RACE-SETTLE-A','RACE-SETTLE-B')
+        and pr.status = 'refunded'
+        and cr.kind = 'duplicate_payment'
+        and cr.amount_kobo = 2000) <> 1 then
+    raise exception 'duplicate payment must create exactly one matching customer refund record';
+  end if;
   if (select pending_kobo from wallet_accounts
       where owner_id='10000000-0000-0000-0000-000000000302'
         and business_id='20000000-0000-0000-0000-000000000301') <> 1800 then
