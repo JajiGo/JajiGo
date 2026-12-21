@@ -248,6 +248,80 @@ function adminResponse() {
   };
 }
 
+test('legacy paid withdrawal reconciliation normalizes Paystack account number before database evidence check', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousFetch = global.fetch;
+  const rpcCalls = [];
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  global.fetch = async () => ({
+    ok: true,
+    async json() {
+      return {
+        status: true,
+        data: {
+          reference: 'legacy_transfer_reference_123',
+          status: 'success',
+          amount: 25000,
+          currency: 'NGN',
+          transfer_code: 'TRF_legacy',
+          recipient: {
+            recipient_code: 'RCP_legacy',
+            details: { account_number: '012-345-6789', bank_code: '044' }
+          }
+        }
+      };
+    }
+  });
+  try {
+    const withdrawal = {
+      id: '81000000-0000-4000-8000-000000000088',
+      amount_kobo: 25000,
+      bank_name: 'Test Bank',
+      bank_code: '044',
+      account_number: '0123456789',
+      account_name: 'Verified Test Owner',
+      status: 'paid',
+      transfer_reference: null,
+      transfer_recipient_code: null,
+      transfer_code: null,
+      transfer_status: 'unknown',
+      funds_released_at: null
+    };
+    const db = {
+      from(table) {
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          maybeSingle() { return Promise.resolve({ data: table === 'withdrawal_requests' ? withdrawal : null, error: null }); }
+        };
+        return query;
+      },
+      async rpc(name, args) {
+        rpcCalls.push({ name, args });
+        return { data: { status: 'legacy_transfer_verified', withdrawal_id: withdrawal.id }, error: null };
+      }
+    };
+    const routes = adminPayoutHarness(db);
+    const reconcile = routes.get('POST /api/admin/withdrawals/:id/reconcile-transfer').at(-1);
+    const res = adminResponse();
+    await reconcile({
+      params: { id: withdrawal.id },
+      body: { reference: 'legacy_transfer_reference_123' },
+      user: { id: 'admin-1' }
+    }, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, 'record_legacy_paid_withdrawal_verification');
+    assert.equal(rpcCalls[0].args.p_account_number, '0123456789');
+    assert.equal(rpcCalls[0].args.p_bank_code, '044');
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
+  }
+});
+
 test('admin can reconcile an existing Paystack transfer while new payouts are paused', async () => {
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
   const previousFetch = global.fetch;
