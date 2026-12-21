@@ -68,7 +68,7 @@ Before enabling transfers, confirm:
 
 ## Security and operational gates
 
-- `PAYSTACK_SECRET_KEY` (`sk_`) and `PAYSTACK_WEBHOOK_SECRET` (`whsec_`) are separate server-only Render secrets. The current timestamped `Paystack-Signature` is verified only with `PAYSTACK_WEBHOOK_SECRET`; legacy `X-Paystack-Signature` is verified with `PAYSTACK_SECRET_KEY`.
+- `PAYSTACK_SECRET_KEY` (`sk_`) and `PAYSTACK_WEBHOOK_SECRET` (`whsec_`) are separate server-only Render secrets. The current timestamped `Paystack-Signature` is verified only with `PAYSTACK_WEBHOOK_SECRET`; legacy `X-Paystack-Signature` is verified with `PAYSTACK_SECRET_KEY`. During signing-secret rotation, temporarily set `PAYSTACK_WEBHOOK_SECRET_PREVIOUS` to the old `whsec_` value; both active and previous keys are checked against all `v1` signatures, then remove the previous value after Paystack's overlap window ends.
 - Webhook signatures are checked against exact raw request bytes with constant-time comparison. The current timestamped Paystack-Signature format is supported with a five-minute clock-skew window, alongside legacy x-paystack-signature compatibility.
 - The current branch deduplicates webhook deliveries by SHA-256 of the exact raw request body; the database also locks the withdrawal row before applying a state transition.
 - Only service-role database functions mutate transfer state. Admin identity and every state transition are written to the financial audit log.
