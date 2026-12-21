@@ -54,7 +54,9 @@ RLS enabled with no policy is fail-closed for anon/authenticated row access, eve
 
 The read-only production privilege audit found that all 25 no-policy tables still had broad direct table grants to anon and authenticated, including SELECT, INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, and REFERENCES. RLS does not filter TRUNCATE, and broad grants create unnecessary latent capability even where row policies currently fail closed.
 
-The branch now adds `migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql`, which revokes all table privileges from PUBLIC, anon, and authenticated on exactly those 25 tables while preserving service_role privileges. This is deliberately least-privilege: server routes continue to use the trusted service role; client-facing direct access must receive a separately reviewed, narrow grant and RLS policy if a future feature needs it.
+The branch now adds `migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql`, which revokes all table privileges from PUBLIC, anon, and authenticated on exactly those 25 tables while preserving service_role privileges.
+
+The branch's `server.js` bootstrap was also inspected: all application data queries use the server-only service-role client, while the anon client is used only for Supabase Auth password sign-in and refresh. The service-role key is not sent to the browser. This supports keeping these no-policy tables server-managed; it does not authorize adding direct-client access. This is deliberately least-privilege: server routes continue to use the trusted service role; client-facing direct access must receive a separately reviewed, narrow grant and RLS policy if a future feature needs it.
 
 The PostgreSQL integration fixture models the broad grants and tests that anon/authenticated lose SELECT and TRUNCATE while service_role retains SELECT on every listed table. This migration is branch-only and has not been applied to production. Before launch, classify every table as one of:
 
