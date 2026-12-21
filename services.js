@@ -158,7 +158,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   // ---------- PROVIDER DASHBOARD ----------
   async function myBiz(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
-    let q = db.from('businesses').select('id, name, verification, on_site_service, owner_id, marketplace')
+    let q = db.from('businesses').select('id, name, verification, on_site_service, owner_id, marketplace, custom_type, business_type_id, provider_business_types(name)')
       .eq('owner_id', req.user.id).eq('marketplace', 'services');
     if (requestedId) q = q.eq('id', requestedId);
     const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
@@ -174,7 +174,8 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const b = await myBiz(req);
     const { data } = await db.from('service_bookings').select('status').eq('business_id', b.id);
     const counts = {}; (data || []).forEach((x) => { counts[x.status] = (counts[x.status] || 0) + 1; });
-    res.json({ provider: { id: b.id, name: b.name }, counts });
+    const type = (b.provider_business_types && b.provider_business_types.name) || b.custom_type || 'Service';
+    res.json({ provider: { id: b.id, name: b.name, type, business_type_id: b.business_type_id || null }, counts });
   }));
   app.get('/api/provider/bookings', requireAuth, wrap(async (req, res) => {
     const b = await myBiz(req);
