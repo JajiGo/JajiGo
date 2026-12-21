@@ -45,8 +45,35 @@ $first_migration_paid_guard$;
 
 \i migrations/20261215_restrict_trigger_function_execution.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
+
+-- Seed a legacy paid withdrawal before adding transfer evidence columns.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,status,bank_code,account_number
+) values (
+  '80000000-0000-0000-0000-000000000096',
+  '50000000-0000-0000-0000-000000000094',
+  500,'paid',null,'0123456789'
+);
+
+\i migrations/20261217_paystack_withdrawal_state_machine.sql
+\i migrations/20261217_verified_withdrawal_bank_details.sql
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261218_refund_underpaid_payments.sql
+
+do $legacy_withdrawal_metadata_only$
+begin
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000096') <> 'paid'
+     or (select transfer_status from withdrawal_requests where id='80000000-0000-0000-0000-000000000096') <> 'unknown'
+     or (select funds_released_at from withdrawal_requests where id='80000000-0000-0000-0000-000000000096') is not null
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000094') <> 2000 then
+    raise exception 'legacy paid withdrawal migration changed money/status or failed to mark evidence unknown';
+  end if;
+  if to_regprocedure('public.request_seller_withdrawal_for_business(uuid,uuid,bigint,text,text,text)') is not null
+     or to_regprocedure('public.request_seller_withdrawal_for_business(uuid,uuid,bigint,text,text,text,text)') is null then
+    raise exception 'seller withdrawal migration did not replace the legacy RPC with bank-code signature';
+  end if;
+end
+$legacy_withdrawal_metadata_only$;
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
