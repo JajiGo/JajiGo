@@ -236,7 +236,7 @@ begin
   insert into public.wallet_transactions (
     wallet_id, payment_id, kind, amount_kobo, note
   ) values (
-    v_wallet_id, p_payment_id, p_kind, p_amount, p_note
+    v_wallet_id, p_payment_id, 'refund', p_amount, p_note
   );
 
   insert into public.customer_refunds (
