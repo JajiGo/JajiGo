@@ -21,7 +21,7 @@
 
 ## Exact SQL application order
 
-Apply each file once, in this order, with statement-error stopping enabled. The files are transactional where their SQL explicitly uses `begin` / `commit`.
+Apply each file once, in this order, with statement-error stopping enabled. The 14th file hardens direct table grants on the no-policy tables. The files are transactional where their SQL explicitly uses `begin` / `commit`.
 
 1. `migrations/20261215_enable_multiple_businesses_per_owner.sql`
 2. `migrations/20261215_fix_payment_settlement_lock_order.sql`
@@ -36,6 +36,7 @@ Apply each file once, in this order, with statement-error stopping enabled. The 
 11. `migrations/20261218_pending_wallet_reconciliation_report.sql`
 12. `migrations/20261218_refund_underpaid_payments.sql`
 13. `migrations/20261220_available_wallet_reconciliation_report.sql`
+14. `migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql`
 
 The first migration deliberately removes the old ambiguous seller-withdrawal RPC's service-role permission and revokes the customer withdrawal-request RPC's service-role permission. The old server must not be able to reserve funds while the admin-paid path is being removed. This intentionally pauses new withdrawals until a future, separately approved payout release. Do not restore those permissions as part of this migration batch.
 
@@ -45,7 +46,7 @@ The refund migrations expand the production `customer_refunds_kind_check` constr
 
 1. Complete backup and restore rehearsal.
 2. Capture a read-only pre-migration snapshot: wallet balances, classified ledger totals, pending commissions, refund records, withdrawal rows, and current migration history.
-3. Apply the 13 SQL files in the exact order above through one controlled migration process. Because this repository uses a custom `migrations/` path and has no Supabase CLI migration configuration, first choose and document the approved application/tracking method. Do not improvise a partial `db push`.
+3. Apply the 14 SQL files in the exact order above through one controlled migration process. Because this repository uses a custom `migrations/` path and has no Supabase CLI migration configuration, first choose and document the approved application/tracking method. Do not improvise a partial `db push`.
 4. Verify the post-migration checks below while the old API remains in place. The legacy withdrawal RPC revocations make old withdrawal-request calls fail closed; the new server must still be deployed with payouts disabled.
 5. Deploy the matching branch API only after the schema checks pass. Keep `payoutsEnabled` false (the current server bootstrap does not enable it).
 6. Run read-only smoke checks for login, customer/shop wallets, business selection, checkout, order cancellation, refunds, and admin reconciliation.
