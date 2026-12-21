@@ -82,7 +82,55 @@ insert into withdrawal_requests(
   500,'paid',null,'0123456789'
 );
 
+
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
+
+-- Approved legacy withdrawals can still be safely rejected before a transfer starts.
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-0000000000b2',
+        '10000000-0000-0000-0000-000000000099',null,500,0);
+insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
+values ('80000000-0000-0000-0000-000000000097',
+        '50000000-0000-0000-0000-0000000000b2',500,'approved');
+insert into wallet_transactions(wallet_id,kind,amount_kobo,note)
+values ('50000000-0000-0000-0000-0000000000b2','withdrawal',-500,'Approved withdrawal reservation');
+
+do $approved_withdrawal_rejection$
+declare result jsonb;
+begin
+  result := public.decide_withdrawal(
+    '80000000-0000-0000-0000-000000000097',
+    '10000000-0000-0000-0000-000000000099',
+    'reject','approved legacy withdrawal rejected'
+  );
+  if result->>'status' <> 'reject' then
+    raise exception 'approved withdrawal could not be rejected: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000097') <> 'rejected'
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000b2') <> 1000
+     or (select count(*) from wallet_transactions
+         where wallet_id='50000000-0000-0000-0000-0000000000b2'
+           and kind='adjustment' and amount_kobo=500) <> 1 then
+    raise exception 'approved withdrawal rejection did not return the reservation exactly once';
+  end if;
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000097',
+      '10000000-0000-0000-0000-000000000099',
+      'reject','duplicate rejection'
+    );
+    raise exception 'approved withdrawal rejection was not idempotent';
+  exception when others then
+    if sqlerrm <> 'already_decided' then raise; end if;
+  end;
+  if (select count(*) from wallet_transactions
+      where wallet_id='50000000-0000-0000-0000-0000000000b2'
+        and kind='adjustment' and amount_kobo=500) <> 1 then
+    raise exception 'repeated approved withdrawal rejection duplicated the refund';
+  end if;
+end
+$approved_withdrawal_rejection$;
+
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
