@@ -304,6 +304,48 @@ begin
 end
 $settled_refund_guard$;
 
+-- Cancellation must reverse pending earnings only from the business's current owner's wallet.
+-- A former owner's historical wallet for the same business must remain untouched.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000090')
+on conflict do nothing;
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
+ ('50000000-0000-0000-0000-0000000000a0','10000000-0000-0000-0000-000000000090','20000000-0000-0000-0000-000000000002',9999,0),
+ ('50000000-0000-0000-0000-0000000000a1','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002',4500,0);
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000004',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+insert into commission_records(id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,order_id)
+values ('70000000-0000-0000-0000-000000000004',
+        '20000000-0000-0000-0000-000000000002',5000,10,500,4500,
+        'jajigo_collects',false,'60000000-0000-0000-0000-000000000004');
+
+select public.cancel_shopping_order_atomic(
+  '60000000-0000-0000-0000-000000000004',null,
+  '20000000-0000-0000-0000-000000000002','accepted','cancelled','current-owner reversal test'
+);
+
+do $current_owner_refund_isolation$
+begin
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a1') <> 0 then
+    raise exception 'cancellation did not reverse current owner pending earnings';
+  end if;
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a0') <> 9999 then
+    raise exception 'cancellation touched former owner wallet';
+  end if;
+  if (select count(*) from wallet_transactions
+      where wallet_id='50000000-0000-0000-0000-0000000000a1'
+        and kind='adjustment' and amount_kobo=-4500) <> 1 then
+    raise exception 'cancellation ledger reversal was not written to current owner wallet';
+  end if;
+  if (select count(*) from wallet_transactions
+      where wallet_id='50000000-0000-0000-0000-0000000000a0') <> 0 then
+    raise exception 'former owner wallet received a cancellation ledger entry';
+  end if;
+end
+$current_owner_refund_isolation$;
+
 -- Provider-collected payments require provider refund confirmation; JajiGo must not mint wallet credit.
 insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
 values ('60000000-0000-0000-0000-000000000003',
