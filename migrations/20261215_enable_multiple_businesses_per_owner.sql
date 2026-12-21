@@ -162,6 +162,14 @@ $function$;
 -- server-side service role, never directly by public browser clients.
 revoke all on function public.request_seller_withdrawal(uuid, bigint, text, text, text)
   from public, anon, authenticated, service_role;
+
+-- The legacy server can still create customer withdrawal reservations, but
+-- manual admin "paid" is being removed before verified Paystack transfers are
+-- enabled. Fail closed so old app instances cannot reserve more customer funds
+-- during the migration/deployment window. Re-enable only in a separately
+-- approved payout release after the new server is deployed.
+revoke all on function public.request_withdrawal(uuid, bigint, text, text, text, text)
+  from public, anon, authenticated, service_role;
 revoke all on function public.decide_withdrawal(uuid, uuid, text, text)
   from public, anon, authenticated;
 grant execute on function public.decide_withdrawal(uuid, uuid, text, text)
