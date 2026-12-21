@@ -6,7 +6,7 @@ const payments = require('../payments');
 
 const previousSecret = process.env.PAYSTACK_SECRET_KEY;
 
-function makeHarness() {
+function makeHarness(payoutsEnabled = false) {
   const routes = new Map();
   const rpcCalls = [];
   const app = {
@@ -21,7 +21,8 @@ function makeHarness() {
     requireAuth: (_req, _res, next) => next(),
     requireRole: () => (_req, _res, next) => next(),
     wrap: fn => fn,
-    validate: (schema, data) => schema.parse(data)
+    validate: (schema, data) => schema.parse(data),
+    payoutsEnabled
   });
   return { routes, rpcCalls };
 }
@@ -107,5 +108,47 @@ test('customer withdrawal requests fail closed while the full payout lifecycle i
     assert.equal(rpcCalls.length, 0);
   } finally {
     global.fetch = previousFetch;
+  }
+});
+
+
+test('enabled customer withdrawal passes Paystack-verified bank details to the customer wallet RPC', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_bank_unit_test';
+  const previousFetch = global.fetch;
+  global.fetch = async url => ({
+    ok: true,
+    async json() {
+      if (String(url).includes('/bank/resolve?')) {
+        return { status: true, data: { account_number: '0123456789', account_name: 'Aisha Bello' } };
+      }
+      return { status: true, data: [{ name: 'Test Bank', code: '044', type: 'nuban', active: true, is_deleted: false }] };
+    }
+  });
+  try {
+    const { routes, rpcCalls } = makeHarness(true);
+    const res = response();
+    await routes.get('POST /api/wallet/withdraw')({
+      user: { id: 'customer-1' },
+      body: {
+        amount_kobo: 75000, bank_code: '044',
+        account_number: '0123456789', account_name: 'Aisha Bello'
+      }
+    }, res);
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(rpcCalls, [{
+      name: 'request_withdrawal',
+      args: {
+        p_user: 'customer-1',
+        p_amount: 75000,
+        p_bank_name: 'Test Bank',
+        p_bank_code: '044',
+        p_acct: '0123456789',
+        p_acct_name: 'Aisha Bello'
+      }
+    }]);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
   }
 });
