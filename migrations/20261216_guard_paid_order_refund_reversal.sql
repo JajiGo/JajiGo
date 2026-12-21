@@ -51,10 +51,13 @@ begin
             errcode = 'P0001';
         end if;
         if cr.mode = 'jajigo_collects' and not cr.settled then
-          select id into sw
-          from wallet_accounts
-          where business_id = cr.business_id
-          for update;
+          select wa.id into sw
+          from public.wallet_accounts wa
+          join public.businesses b
+            on b.id = cr.business_id
+           and b.owner_id = wa.owner_id
+          where wa.business_id = cr.business_id
+          for update of wa;
 
           update wallet_accounts
           set pending_kobo = pending_kobo - cr.net_kobo
