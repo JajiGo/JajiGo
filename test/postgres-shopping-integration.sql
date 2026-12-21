@@ -138,6 +138,25 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 
+\i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
+
+do $unpolicyed_table_acl$
+declare t text;
+begin
+  foreach t in array array['banners', 'businesses', 'complaint_events', 'complaint_messages', 'complaint_photos', 'complaints', 'customer_refunds', 'moderation_log', 'product_reviews', 'promotion_events', 'provider_days_off', 'review_photos', 'review_replies', 'review_reports', 'review_votes', 'service_review_photos', 'service_review_replies', 'service_review_reports', 'service_reviews', 'shop_review_photos', 'shop_review_replies', 'shop_review_reports', 'shopping_cart_items', 'user_identity', 'verification_documents'] loop
+    if has_table_privilege('anon', format('public.%I',t), 'SELECT')
+       or has_table_privilege('anon', format('public.%I',t), 'TRUNCATE')
+       or has_table_privilege('authenticated', format('public.%I',t), 'SELECT')
+       or has_table_privilege('authenticated', format('public.%I',t), 'TRUNCATE') then
+      raise exception 'unpolicyed table still grants direct API access: %', t;
+    end if;
+    if not has_table_privilege('service_role', format('public.%I',t), 'SELECT') then
+      raise exception 'service_role access was unexpectedly removed: %', t;
+    end if;
+  end loop;
+end
+$unpolicyed_table_acl$;
+
 do $legacy_withdrawal_metadata_only$
 begin
   if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000096') <> 'paid'
