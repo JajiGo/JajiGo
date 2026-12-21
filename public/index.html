@@ -539,6 +539,17 @@ nav.tabs a.on{animation:jg-soft-pop .24s ease-out}
  .pcard,.vcard,.cat,.trust,.whybar,.btn,.gsb,.fl-cart,.fl-order,.fl-ai{transition:none}
 }
 
+
+/* Confirmed add-to-cart feedback and flight to the floating cart. */
+.padd.jg-added{background:linear-gradient(135deg,#c49a52,#a97832);box-shadow:0 0 0 5px rgba(196,154,82,.15),0 8px 16px rgba(42,35,22,.18);animation:jg-soft-pop .24s ease-out}
+@keyframes jg-cart-bump{
+ 0%,100%{transform:scale(1)}
+ 38%{transform:scale(1.13)}
+ 70%{transform:scale(.97)}
+}
+#flc.jg-cart-bump{animation:jg-cart-bump .38s ease-out}
+@media(prefers-reduced-motion:reduce){.padd.jg-added,#flc.jg-cart-bump{animation:none}}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
@@ -550,6 +561,32 @@ const S={t:null,u:null,q:'',cat:'',tab:'orders',mode:'login',businessId:localSto
 try{S.t=localStorage.getItem('t');S.u=JSON.parse(localStorage.getItem('u')||'null')}catch(e){}
 const app=document.getElementById('app');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const flyProductToCart=(button)=>{
+ const cart=document.getElementById('flc');
+ const card=button&&button.closest('.pcard');
+ const source=card&&card.querySelector('.pimg');
+ if(!cart||!source||!source.getBoundingClientRect||!source.animate)return;
+ const a=source.getBoundingClientRect(),b=cart.getBoundingClientRect();
+ const ghost=source.cloneNode(true);
+ Object.assign(ghost.style,{
+  position:'fixed',left:a.left+'px',top:a.top+'px',width:a.width+'px',height:a.height+'px',
+  margin:'0',zIndex:'120',pointerEvents:'none',borderRadius:'16px',overflow:'hidden',
+  transformOrigin:'center center',boxShadow:'0 8px 22px rgba(20,35,27,.2)'
+ });
+ ghost.querySelectorAll('img').forEach(img=>{img.loading='eager';img.style.width='100%';img.style.height='100%';img.style.objectFit='cover'});
+ document.body.appendChild(ghost);
+ const dx=(b.left+b.width/2)-(a.left+a.width/2),dy=(b.top+b.height/2)-(a.top+a.height/2);
+ const animation=ghost.animate([
+  {transform:'translate(0,0) scale(1)',opacity:1,borderRadius:'16px'},
+  {transform:`translate(${dx*.72}px,${dy*.72}px) scale(.42)`,opacity:.9,borderRadius:'50%',offset:.72},
+  {transform:`translate(${dx}px,${dy}px) scale(.12)`,opacity:.05,borderRadius:'50%'}
+ ],{duration:560,easing:'cubic-bezier(.2,.72,.25,1)'});
+ animation.onfinish=()=>ghost.remove();
+ animation.oncancel=()=>ghost.remove();
+ cart.classList.remove('jg-cart-bump');void cart.offsetWidth;cart.classList.add('jg-cart-bump');
+};
+
 const naira=k=>'\u20A6'+(k/100).toLocaleString();
 let tt;const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3500)};
 let rp=null;
@@ -700,7 +737,7 @@ const checkoutRequestKey=fingerprint=>{let saved=null;try{saved=JSON.parse(sessi
 const clearCheckoutRequestKey=()=>sessionStorage.removeItem('jg_checkout_request_key');
 const A={
 search:()=>{S.q=val('q');if(location.hash.indexOf('#/explore')!==0)location.hash='#/explore';else route()},cat:(id)=>{S.cat=id;route()},tab:(id)=>{S.tab=id;route()},orderfilter:(id)=>{S.orderFilter=id;route()},mode:(id)=>{S.mode=id;route()},
-add:async id=>{if(need())return;const c=await api('/shopping/cart');const q=((c.items.find(i=>i.product_id===id)||{}).quantity||0)+1;await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:q}});clearCheckoutRequestKey();promoTrack(id,'add_to_cart');toast('Added to cart');badge(true)},
+add:async(id,el)=>{if(need())return;const c=await api('/shopping/cart');const q=((c.items.find(i=>i.product_id===id)||{}).quantity||0)+1;await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:q}});clearCheckoutRequestKey();promoTrack(id,'add_to_cart');flyProductToCart(el);if(el){el.classList.add('jg-added');el.textContent='✓';el.setAttribute('aria-label','Added to cart');setTimeout(()=>{el.classList.remove('jg-added');el.textContent='+';el.setAttribute('aria-label','Add to cart')},900)}toast('Added to cart');badge(true)},
 qty:async(id,el)=>{await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:Number(el.dataset.q)}});clearCheckoutRequestKey();route()},
 order:async()=>{const f=val('ful'),address=f==='delivery'?val('addr'):undefined,uc=document.getElementById('usec'),useCredit=!!(uc&&uc.checked),visitorKey=promoVisitor(),fingerprint=JSON.stringify({fulfilment:f,delivery_address:address||null,use_credit:useCredit,visitor_key:visitorKey}),key=checkoutRequestKey(fingerprint),r=await api('/shopping/orders',{method:'POST',body:{fulfilment:f,delivery_address:address,use_credit:useCredit,visitor_key:visitorKey,checkout_key:key}});clearCheckoutRequestKey();
 BC.t=0;const credits=r.credit||[];if(r.credit_error){toast('Orders placed. Check payment status in your orders.');location.hash='#/orders';return}if(r.orders.length===1&&credits[0]&&credits[0].paid){toast('Paid with your wallet credit');location.hash='#/order/'+r.orders[0].id;return}if(r.orders.length>1&&credits.length===r.orders.length&&credits.every(x=>x.paid)){toast('All orders paid with wallet credit');location.hash='#/orders';return}const pm=await api('/payments/mode').catch(()=>({shopping:'provider_collects'}));
