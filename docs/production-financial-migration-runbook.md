@@ -66,6 +66,7 @@ The refund migrations expand the production `customer_refunds_kind_check` constr
 - [ ] Cancellation reverses pending earnings only in the current business owner's wallet; former-owner wallets remain unchanged.
 - [ ] Earnings release and checkout-credit locking are scoped to the current owner/business pair.
 - [ ] Trigger-only functions are not directly executable by API roles.
+- [ ] The 25 RLS-enabled/no-policy tables deny direct anon/authenticated table privileges, including TRUNCATE, while retaining service_role access.
 - [ ] Security advisor findings and leaked-password protection are reviewed before public launch.
 
 ## Rollback and recovery
