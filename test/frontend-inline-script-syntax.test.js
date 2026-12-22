@@ -64,3 +64,11 @@ test('customer shop profile falls back to its business heading when category loo
   assert.match(html, /productCategories\.length\?groupedProducts\.map/);
   assert.match(html, /profileProducts\.length\?secH\(shopProductHeading\(sh\.business_type\|\|sh\.custom_type\)\)\+prods\(profileProducts\)/);
 });
+
+
+test('bottom navigation uses accessible translucent glass styling', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /nav\\.tabs\\{[^}]*backdrop-filter:blur\\(22px\\) saturate\\(165%\\)/);
+  assert.match(html, /nav\\.tabs\\{[^}]*-webkit-backdrop-filter:blur\\(22px\\) saturate\\(165%\\)/);
+  assert.match(html, /nav\\.tabs\\{[^}]*env\\(safe-area-inset-bottom,0px\\)/);
+});
