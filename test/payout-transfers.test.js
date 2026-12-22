@@ -201,7 +201,10 @@ test('transfer webhook verifies provider status before calling the database stat
   try {
     const rpcCalls = [];
     const route = webhookRouteHarness({
-      async rpc(name, args) { rpcCalls.push({ name, args }); return { error: null }; }
+      async rpc(name, args) {
+        rpcCalls.push({ name, args });
+        return { data: { status: 'success_verified' }, error: null };
+      }
     });
     const body = Buffer.from(JSON.stringify({
       event: 'transfer.success',
