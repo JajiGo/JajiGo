@@ -35,7 +35,7 @@ The production policy catalog confirms that `is_admin()` and `owns_business(uuid
 
 All inspected SECURITY DEFINER functions have `search_path=public`. The production catalog confirms that anon, authenticated, and PUBLIC do not have CREATE privilege on the public schema, reducing object-shadowing risk. This is not a substitute for ongoing review: keep function search paths fixed, qualify sensitive objects where practical, and never add user-controlled dynamic SQL to these helpers.
 
-**Disposition:** do not blindly revoke the three RLS helpers. Review whether `current_role_of_user()` needs anon RPC execution separately; it is not referenced by the current policies found in the catalog query. Any privilege change must be tested against real anon and authenticated policy evaluation before release.
+**Disposition:** preserve `is_admin()` and `owns_business(uuid)` for policy evaluation. The live catalog confirms `current_role_of_user()` is not referenced by any current policy or dependent database function; it only returns the role belonging to `auth.uid()`. The branch migration therefore revokes its default PUBLIC/anon execution and explicitly retains execution for authenticated and service_role. The PostgreSQL integration test must verify anonymous denial and signed-in access before release.
 
 Supabase guidance: https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable
 

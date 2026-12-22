@@ -32,3 +32,8 @@ test('RLS helper functions are deliberately not revoked by this migration', () =
   assert.ok(!migration.includes('function public.is_admin()'));
   assert.ok(!migration.includes('function public.owns_business('));
 });
+
+test('current role helper is unavailable to anonymous RPC callers but remains available to signed-in users', () => {
+  assert.match(migration, /revoke all on function public\.current_role_of_user\(\) from public, anon;/);
+  assert.match(migration, /grant execute on function public\.current_role_of_user\(\) to authenticated, service_role;/);
+});
