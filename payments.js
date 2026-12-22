@@ -201,24 +201,27 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       const expected = Number(payment.amount_kobo);
       if (!Number.isSafeInteger(charged) || charged <= 0 ||
           (requested !== null && (!Number.isSafeInteger(requested) || requested <= 0))) {
-        await log(null, 'payment_invalid_verified_amount', 'payment_records', reference, {
+        const { error: auditError } = await log(null, 'payment_invalid_verified_amount', 'payment_records', reference, {
           amount: d.amount ?? null, requested_amount: d.requested_amount ?? null
         });
-        throw fail(502, 'Paystack returned an invalid payment amount. The payment was not settled.');
+        if (auditError) throw auditError;
+        return { status: 'amount_invalid_review' };
       }
       if (requested !== null && requested !== expected) {
-        await log(null, 'payment_requested_amount_mismatch', 'payment_records', reference, {
+        const { error: auditError } = await log(null, 'payment_requested_amount_mismatch', 'payment_records', reference, {
           expected_amount_kobo: expected, requested_amount_kobo: requested, charged_amount_kobo: charged
         });
+        if (auditError) throw auditError;
         return { status: 'amount_mismatch_review' };
       }
       if (requested === null && charged > expected) {
         // Do not treat an unexplained surplus as customer wallet credit. Settle
         // only the amount JajiGo originally requested and retain an audit trail.
-        await log(null, 'payment_surplus_without_requested_amount', 'payment_records', reference, {
+        const { error: auditError } = await log(null, 'payment_surplus_without_requested_amount', 'payment_records', reference, {
           expected_amount_kobo: expected, charged_amount_kobo: charged,
           surplus_kobo: charged - expected
         });
+        if (auditError) throw auditError;
       }
       const effective = Math.min(charged, expected);
       const { data, error } = await db.rpc('settle_payment', { p_reference: reference, p_amount: effective, p_channel: d.channel || null, p_raw: d });
