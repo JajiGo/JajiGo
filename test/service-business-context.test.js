@@ -140,3 +140,18 @@ test('registered specialist categories receive category-specific dashboard tab l
     'Lesson enquiries', 'Subjects & lessons',
   ]) assert.ok(html.includes(label), label);
 });
+
+
+test('catering providers receive a food-order workflow separate from event decoration', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const text of [
+    'Catering & food service',
+    'Your catering workflow',
+    'Publish menus, meal packages and serving options',
+    'Track confirmed food orders, preparation and dispatch',
+    'Catering enquiries',
+    'Food orders in progress',
+    'Menus & packages',
+    'Kitchen schedule',
+  ]) assert.ok(html.includes(text), text);
+});
