@@ -1157,6 +1157,51 @@ begin
   end if;
 end
 $otp_monotonic$;
+ 
+-- A retry with the exact same webhook event key must be reprocessed when
+-- the first Paystack verification was non-final and a later verification succeeds.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000009',
+  '50000000-0000-0000-0000-000000000004',
+  1000,'Test Bank','044','0123456789','Test Account'
+);
+do $same_webhook_retry$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000009',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_retry_000009','RCP_test_retry',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','pending',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' then
+    raise exception 'first pending verification was not recorded as non-final: %',result;
+  end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','success',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'same webhook retry did not apply later verified success: %',result;
+  end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','success',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'duplicate_event' then
+    raise exception 'terminal same-key retry was not idempotent: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'paid' then
+    raise exception 'same-key retry did not settle the withdrawal';
+  end if;
+end
+$same_webhook_retry$;
+
 
 -- A manual rejection of a transfer that was never prepared refunds once and records the release.
 insert into withdrawal_requests(
