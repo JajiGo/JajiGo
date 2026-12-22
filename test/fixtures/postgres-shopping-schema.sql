@@ -19,7 +19,7 @@ do $$ begin create type public.order_status as enum ('pending','accepted','prepa
 do $type$ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $type$;
 do $type$ begin create type public.pay_status as enum ('initialized','success','failed','refunded','partially_refunded'); exception when duplicate_object then null; end $type$;
 
-create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer');
+create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer', is_active boolean not null default true);
 
 -- Minimal self-role helper so the production ACL migration can be exercised
 -- in this isolated fixture. The integration test checks its grants, not auth.
