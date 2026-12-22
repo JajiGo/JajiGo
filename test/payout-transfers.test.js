@@ -424,3 +424,79 @@ test('admin can reconcile an existing Paystack transfer while new payouts are pa
     global.fetch = previousFetch;
   }
 });
+
+
+test('same signed webhook gets a new idempotency key when verified transfer state changes', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+  const previousFetch = global.fetch;
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = webhookSecret;
+  const verifiedStatuses = ['pending', 'success'];
+  const rpcCalls = [];
+  let fetchCount = 0;
+  global.fetch = async () => {
+    const status = verifiedStatuses[fetchCount++];
+    return {
+      ok: true,
+      async json() {
+        return { status: true, data: {
+          reference: 'jajigo_wd_retry_same_body',
+          status,
+          amount: 25000,
+          currency: 'NGN',
+          transfer_code: 'TRF_retry',
+          recipient: {
+            recipient_code: 'RCP_retry',
+            details: { account_number: '0123456789', bank_code: '044' }
+          }
+        } };
+      }
+    };
+  };
+  const db = {
+    async rpc(name, args) {
+      rpcCalls.push({ name, args });
+      return { data: { status: statusFor(rpcCalls.length) }, error: null };
+    },
+    from() {
+      const query = {
+        insert() { return query; },
+        then(resolve, reject) { return Promise.resolve({ data: null, error: null }).then(resolve, reject); }
+      };
+      return query;
+    }
+  };
+  const route = webhookRouteHarness(db);
+  const body = Buffer.from(JSON.stringify({
+    event: 'transfer.success',
+    data: { reference: 'jajigo_wd_retry_same_body' }
+  }));
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(body).digest('hex');
+  const request = {
+    rawBody: body,
+    headers: { 'paystack-signature': 't=' + timestamp + ',v1=whk_test:' + digest },
+    body: JSON.parse(body.toString())
+  };
+  try {
+    const first = webhookResponse();
+    await route(request, first);
+    assert.equal(first.code, 500, 'non-final verification should request a Paystack retry');
+    const second = webhookResponse();
+    await route(request, second);
+    assert.equal(second.code, 200, 'later verified success should be acknowledged');
+    assert.equal(rpcCalls.length, 2);
+    assert.notEqual(rpcCalls[0].args.p_event_key, rpcCalls[1].args.p_event_key);
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    if (previousWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    else process.env.PAYSTACK_WEBHOOK_SECRET = previousWebhookSecret;
+    global.fetch = previousFetch;
+  }
+});
+
+function statusFor(callNumber) {
+  return callNumber === 1 ? 'non_final' : 'success_verified';
+}
