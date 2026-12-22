@@ -149,7 +149,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (x.status !== 'requested' || !x.proposed_at) throw fail(400, 'There is no new time to accept.');
     await checkSlot(x.business_id, x.proposed_at);
     const needsQuote = x.service_listings.quote_required && x.quoted_price_kobo == null;
-    if (needsQuote) await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null }).eq('id', x.id);
+    if (needsQuote) await move(x.id, 'requested', { scheduled_at: x.proposed_at, proposed_at: null });
     else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null });
     await notify(x.businesses.owner_id, 'New time accepted', `${x.service_listings.title}: the customer agreed to your time.`, 'booking', '#/provider');
     res.json({ ok: true });
@@ -214,7 +214,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
         if (x.status !== 'requested') throw fail(400, 'You can only suggest a time on a new request.');
         if (!b.scheduled_at) throw fail(400, 'Choose the time to suggest.');
         await checkSlot(biz.id, b.scheduled_at);
-        await db.from('service_bookings').update({ proposed_at: b.scheduled_at, provider_note: b.note || null }).eq('id', x.id).eq('status', 'requested');
+        await move(x.id, 'requested', { proposed_at: b.scheduled_at, provider_note: b.note || null });
         await tell('The provider suggested another time', 'Open the booking to accept it.'); break;
       case 'cancel':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Only confirmed bookings can be cancelled.');
