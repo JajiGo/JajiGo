@@ -43,10 +43,20 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (transferBanksCache && Date.now() - transferBanksCachedAt < 15 * 60 * 1000) {
       return transferBanksCache;
     }
-    const data = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=100');
-    transferBanksCache = (Array.isArray(data) ? data : [])
+    const perPage = 100;
+    const allBanks = [];
+    // Paystack's bank catalogue is paginated. Read until a short page so
+    // banks beyond the first 100 are available to account verification.
+    for (let page = 1; page <= 20; page++) {
+      const rows = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=' + perPage + '&page=' + page);
+      const batch = Array.isArray(rows) ? rows : [];
+      allBanks.push(...batch);
+      if (batch.length < perPage) break;
+      if (page === 20) throw fail(502, 'Paystack bank catalogue exceeded the supported pagination limit.');
+    }
+    transferBanksCache = Array.from(new Map(allBanks
       .filter(bank => bank && bank.code && bank.name && bank.type === 'nuban' && bank.active !== false && bank.is_deleted !== true)
-      .map(bank => ({ code: String(bank.code), name: String(bank.name) }))
+      .map(bank => [String(bank.code), { code: String(bank.code), name: String(bank.name) }])).values())
       .sort((a, b) => a.name.localeCompare(b.name));
     transferBanksCachedAt = Date.now();
     return transferBanksCache;
@@ -176,11 +186,41 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         });
         return { status: 'currency_mismatch' };
       }
-      // If Paystack adds its fee on top, data.amount is bigger than the order price. The order price we asked for
-      // comes back as requested_amount. The customer must have paid at least that; underpayment is refused by the database.
+      // The authoritative requested amount is the amount saved when JajiGo
+      // initialized this payment. Paystack's requested_amount is a cross-check,
+      // never a replacement for the database amount.
+      const { data: payment, error: paymentError } = await db.from('payment_records')
+        .select('amount_kobo,status').eq('reference', reference).maybeSingle();
+      if (paymentError) throw paymentError;
+      if (!payment || !Number.isSafeInteger(Number(payment.amount_kobo)) || Number(payment.amount_kobo) <= 0) {
+        throw fail(409, 'The saved payment amount is missing or invalid. This payment needs finance review.');
+      }
+      if (payment.status !== 'initialized') return { status: payment.status || 'not_settleable' };
       const charged = Number(d.amount);
-      const requested = d.requested_amount != null ? Number(d.requested_amount) : charged;
-      const effective = charged >= requested ? requested : charged;
+      const requested = d.requested_amount == null ? null : Number(d.requested_amount);
+      const expected = Number(payment.amount_kobo);
+      if (!Number.isSafeInteger(charged) || charged <= 0 ||
+          (requested !== null && (!Number.isSafeInteger(requested) || requested <= 0))) {
+        await log(null, 'payment_invalid_verified_amount', 'payment_records', reference, {
+          amount: d.amount ?? null, requested_amount: d.requested_amount ?? null
+        });
+        throw fail(502, 'Paystack returned an invalid payment amount. The payment was not settled.');
+      }
+      if (requested !== null && requested !== expected) {
+        await log(null, 'payment_requested_amount_mismatch', 'payment_records', reference, {
+          expected_amount_kobo: expected, requested_amount_kobo: requested, charged_amount_kobo: charged
+        });
+        return { status: 'amount_mismatch_review' };
+      }
+      if (requested === null && charged > expected) {
+        // Do not treat an unexplained surplus as customer wallet credit. Settle
+        // only the amount JajiGo originally requested and retain an audit trail.
+        await log(null, 'payment_surplus_without_requested_amount', 'payment_records', reference, {
+          expected_amount_kobo: expected, charged_amount_kobo: charged,
+          surplus_kobo: charged - expected
+        });
+      }
+      const effective = Math.min(charged, expected);
       const { data, error } = await db.rpc('settle_payment', { p_reference: reference, p_amount: effective, p_channel: d.channel || null, p_raw: d });
       if (error) throw error;
       return data;
@@ -725,7 +765,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     const shop = shops[0];
     const { data: w } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('owner_id', req.user.id).eq('business_id', shop.id).maybeSingle();
     const { data: tx } = w ? await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30) : { data: [] };
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled').eq('business_id', shop.id);
+    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled, voided').eq('business_id', shop.id).eq('voided', false);
     const sum = (l, f) => (l || []).reduce((s, x) => s + f(x), 0);
     const { data: wd } = w ? await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, status, admin_note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
     const { data: ms } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
