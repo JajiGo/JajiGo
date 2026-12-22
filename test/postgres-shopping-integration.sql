@@ -1632,6 +1632,29 @@ insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
 update wallet_accounts set available_kobo=5300
 where id='50000000-0000-0000-0000-0000000000a2';
 
+do $verified_return_classification_fixture$
+declare
+  definition text;
+  failed_rows bigint;
+  reversed_rows bigint;
+begin
+  definition := lower(pg_get_functiondef('public.get_available_wallet_reconciliation(uuid)'::regprocedure));
+  if position('paystack withdrawal failed' in definition) = 0
+     or position('paystack withdrawal reversed' in definition) = 0 then
+    raise exception 'follow-up available-wallet report migration was not installed';
+  end if;
+  select count(*) into failed_rows from wallet_transactions
+  where wallet_id='50000000-0000-0000-0000-0000000000a2'
+    and note ilike '%Paystack withdrawal failed%';
+  select count(*) into reversed_rows from wallet_transactions
+  where wallet_id='50000000-0000-0000-0000-0000000000a2'
+    and note ilike '%Paystack withdrawal reversed%';
+  if failed_rows <> 1 or reversed_rows <> 1 then
+    raise exception 'test ledger return fixtures missing: failed %, reversed %',failed_rows,reversed_rows;
+  end if;
+end
+$verified_return_classification_fixture$;
+
 do $available_wallet_reconciliation$
 declare
   found record;
