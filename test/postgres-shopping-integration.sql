@@ -1639,6 +1639,7 @@ declare
   reversed_rows bigint;
 begin
   definition := lower(pg_get_functiondef('public.get_available_wallet_reconciliation(uuid)'::regprocedure));
+  raise notice 'AVAILABLE_REPORT_FUNCTION_DEFINITION: %', definition;
   if position('paystack withdrawal failed' in definition) = 0
      or position('paystack withdrawal reversed' in definition) = 0 then
     raise exception 'follow-up available-wallet report migration was not installed';
