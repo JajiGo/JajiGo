@@ -1537,6 +1537,22 @@ begin
 end
 $trigger_function_acl$;
 
+-- current_role_of_user() is a self-only role lookup, not an RLS policy helper.
+-- Anonymous callers receive no useful identity and must not have RPC access.
+do $current_role_helper_acl$
+begin
+  if has_function_privilege('anon','public.current_role_of_user()','EXECUTE') then
+    raise exception 'anonymous role can execute current_role_of_user';
+  end if;
+  if not has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE') then
+    raise exception 'authenticated role lost current_role_of_user access';
+  end if;
+  if not has_function_privilege('service_role','public.current_role_of_user()','EXECUTE') then
+    raise exception 'service_role lost current_role_of_user access';
+  end if;
+end
+$current_role_helper_acl$;
+
 \echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
 
 -- Available-wallet reconciliation: classified ledger totals, ambiguous adjustments,
