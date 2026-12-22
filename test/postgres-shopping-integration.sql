@@ -1642,7 +1642,7 @@ begin
   raise notice 'AVAILABLE_REPORT_FUNCTION_DEFINITION: %', definition;
   if position('paystack withdrawal failed' in definition) = 0
      or position('paystack withdrawal reversed' in definition) = 0 then
-    raise exception 'follow-up available-wallet report migration was not installed';
+    raise exception 'follow-up available-wallet report migration was not installed; current definition: %', definition;
   end if;
   select count(*) into failed_rows from wallet_transactions
   where wallet_id='50000000-0000-0000-0000-0000000000a2'
