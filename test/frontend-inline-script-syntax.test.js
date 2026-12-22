@@ -36,3 +36,14 @@ test('shopping discovery exposes real shop categories and filters shops by categ
   assert.match(html, /S\.shopRows=\(S\.shopRows\|\|\[\]\)\.concat\(r\.shops\|\|\[\]\)/);
   assert.match(html, /limit=30&offset=/);
 });
+
+
+test('customer shop profiles use category-specific product section headings', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /const shopProductHeading=type=>\{/);
+  assert.match(html, /Menu & food/);
+  assert.match(html, /Electronics & devices/);
+  assert.match(html, /Hardware & building materials/);
+  assert.match(html, /Groceries & everyday essentials/);
+  assert.match(html, /shopProductHeading\(sh\.business_type\|\|sh\.custom_type\)/);
+});
