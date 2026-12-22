@@ -39,10 +39,13 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }
   let transferBanksCache = null;
   let transferBanksCachedAt = 0;
+  let transferBanksPromise = null;
   async function listTransferBanks() {
     if (transferBanksCache && Date.now() - transferBanksCachedAt < 15 * 60 * 1000) {
       return transferBanksCache;
     }
+    if (transferBanksPromise) return transferBanksPromise;
+    transferBanksPromise = (async () => {
     const perPage = 100;
     const allBanks = [];
     // Paystack's bank catalogue is paginated. Read until a short page so
@@ -60,6 +63,12 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       .sort((a, b) => a.name.localeCompare(b.name));
     transferBanksCachedAt = Date.now();
     return transferBanksCache;
+    })();
+    try {
+      return await transferBanksPromise;
+    } finally {
+      transferBanksPromise = null;
+    }
   }
   async function getTransferBank(code) {
     const bank = (await listTransferBanks()).find(item => item.code === String(code));
