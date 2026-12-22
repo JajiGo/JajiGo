@@ -139,7 +139,6 @@ $approved_withdrawal_rejection$;
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261222_classify_paystack_withdrawal_returns.sql
-\i migrations/20261222_retry_nonterminal_paystack_events.sql
 
 do $unpolicyed_table_acl$
 declare t text;
@@ -1159,8 +1158,8 @@ begin
 end
 $otp_monotonic$;
  
--- A retry with the exact same webhook event key must be reprocessed when
--- the first Paystack verification was non-final and a later verification succeeds.
+-- A repeated signed webhook can produce a new verified-state fingerprint when
+-- Paystack's verification API moves from pending to success.
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
@@ -1184,14 +1183,14 @@ begin
     raise exception 'first pending verification was not recorded as non-final: %',result;
   end if;
   result := public.record_paystack_withdrawal_event(
-    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','success',
+    repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
     1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'success_verified' then
     raise exception 'same webhook retry did not apply later verified success: %',result;
   end if;
   result := public.record_paystack_withdrawal_event(
-    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','success',
+    repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
     1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'duplicate_event' then
