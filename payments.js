@@ -706,12 +706,28 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         if (transfer.reference !== reference) throw fail(502, 'Paystack transfer reference mismatch');
         const recipient = transfer.recipient || {};
         const details = recipient.details || {};
-        const eventKey = crypto.createHash('sha256').update(req.rawBody).digest('hex');
+        const verifiedStatus = normalizeTransferStatus(transfer.status);
+        // The same signed webhook body can be retried after Paystack's verify
+        // endpoint moves from pending/mismatch to a final state. Fingerprint
+        // the verified state as well as the raw event so each distinct verified
+        // outcome can be processed once without suppressing a later success.
+        const eventFingerprint = [
+          crypto.createHash('sha256').update(req.rawBody).digest('hex'),
+          reference,
+          verifiedStatus,
+          String(transfer.amount ?? ''),
+          String(transfer.currency || '').toUpperCase(),
+          String(recipient.recipient_code || ''),
+          String(details.account_number || '').replace(/\\D/g, ''),
+          String(details.bank_code || ''),
+          String(transfer.transfer_code || '')
+        ].join('\\n');
+        const eventKey = crypto.createHash('sha256').update(eventFingerprint).digest('hex');
         const { data: eventResult, error } = await db.rpc('record_paystack_withdrawal_event', {
           p_event_key: eventKey,
           p_event_type: ev.event,
           p_transfer_reference: reference,
-          p_transfer_status: normalizeTransferStatus(transfer.status),
+          p_transfer_status: verifiedStatus,
           p_amount_kobo: Number(transfer.amount),
           p_currency: transfer.currency || null,
           p_recipient_code: recipient.recipient_code || null,
