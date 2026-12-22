@@ -5,10 +5,12 @@ on:
     branches:
       - feature/multi-business-context
       - design/premium-luxury-home
+      - 'fix/**'
   pull_request:
     branches:
       - main
       - feature/multi-business-context
+      - design/premium-luxury-home
 
 jobs:
   test:
