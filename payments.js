@@ -704,7 +704,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         const recipient = transfer.recipient || {};
         const details = recipient.details || {};
         const eventKey = crypto.createHash('sha256').update(req.rawBody).digest('hex');
-        const { error } = await db.rpc('record_paystack_withdrawal_event', {
+        const { data: eventResult, error } = await db.rpc('record_paystack_withdrawal_event', {
           p_event_key: eventKey,
           p_event_type: ev.event,
           p_transfer_reference: reference,
@@ -718,6 +718,23 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           p_failure_reason: transfer.reason || transfer.message || null
         });
         if (error) throw error;
+        const outcome = eventResult && eventResult.status || 'unknown_result';
+        const acknowledged = [
+          'success_verified','funds_released','already_released',
+          'late_failure_ignored','duplicate_event'
+        ].includes(outcome);
+        if (!acknowledged) {
+          const { error: auditError } = await log(null, 'paystack_withdrawal_webhook_review',
+            'withdrawal_requests', reference, {
+              webhook_event: ev.event,
+              outcome,
+              verified_transfer_status: normalizeTransferStatus(transfer.status),
+              event_key: eventKey
+            });
+          if (auditError) throw auditError;
+          console.error('withdrawal webhook requires reconciliation', reference, outcome);
+          return res.sendStatus(500); // Retryable outcomes are reprocessed by the migration above.
+        }
       } catch (e) {
         console.error('withdrawal transfer webhook failed', e.message);
         return res.sendStatus(500); // Paystack retries; event processing is idempotent
