@@ -137,10 +137,9 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
+\i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261222_classify_paystack_withdrawal_returns.sql
 \i migrations/20261222_retry_nonterminal_paystack_events.sql
-
-\i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
 do $unpolicyed_table_acl$
 declare t text;
