@@ -72,3 +72,21 @@ test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req('shop-a'),res()),e=>e.status===403);
 });
+
+test('specialist service businesses receive dedicated provider dashboard profiles and workflows', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const category of [
+    'Cooling & refrigeration workshop',
+    'Solar & inverter services',
+    'Welding & metal fabrication',
+    'Lock & key services',
+    'Tyre & battery services',
+  ]) assert.ok(html.includes(category), category);
+  for (const workflow of [
+    'Your cooling and refrigeration workflow',
+    'Your solar and inverter workflow',
+    'Your metalwork workflow',
+    'Your locksmith workflow',
+    'Your tyre and battery workflow',
+  ]) assert.ok(html.includes(workflow), workflow);
+});
