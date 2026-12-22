@@ -52,3 +52,13 @@ test('shop discovery clamps oversized page sizes and unsafe offsets', async () =
   assert.equal(out.body.pagination.offset, 0);
   assert.ok(calls.some(x => x[0] === 'range' && x[1] === 0 && x[2] === 49));
 });
+
+
+test('shop search preserves Unicode letters and removes query filter syntax', async () => {
+  const { route, calls } = setup([{ id: 'shop-1' }]), out = res();
+  await route({ query: { q: 'café phone, repair%' } }, out);
+  const search = calls.find(x => x[0] === 'or');
+  assert.ok(search);
+  assert.match(search[1], /name\.ilike\.%café phone  repair%/);
+  assert.doesNotMatch(search[1], /%café phone, repair%%/);
+});
