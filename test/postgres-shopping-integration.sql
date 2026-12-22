@@ -1579,6 +1579,13 @@ insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Order cancelled and refunded to the customer'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-50,null);
+-- Verified Paystack failure/reversal returns are available-balance movements,
+-- not ambiguous adjustments. Keep unrelated legacy adjustments flagged.
+insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',100,'Paystack withdrawal failed; reserved funds returned'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',200,'Paystack withdrawal reversed; reserved funds returned');
+update wallet_accounts set available_kobo=5300
+where id='50000000-0000-0000-0000-0000000000a2';
 
 do $available_wallet_reconciliation$
 declare
@@ -1594,8 +1601,8 @@ begin
   select * into found
   from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
   where wallet_id='50000000-0000-0000-0000-0000000000a2';
-  if found.actual_available_kobo <> 5000
-     or found.ledger_available_kobo <> 5000
+  if found.actual_available_kobo <> 5300
+     or found.ledger_available_kobo <> 5300
      or found.variance_kobo <> 0
      or found.unclassified_ledger_rows <> 2
      or found.issue <> 'unclassified_ledger_rows' then
