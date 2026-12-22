@@ -24,3 +24,12 @@ test('account switching clears stale business selection and dashboard state', ()
   assert.match(html, /window\.addEventListener\('storage',[\s\S]*?S\.t=nextToken;S\.u=nextUser/);
   assert.match(html, /previousUserId!==nextUserId\|\|!nextToken\)\{resetBusinessContext\(\);location\.hash=nextToken\?'#\/home':'#\/me';GC\.clear\(\);route\(\)\}/);
 });
+
+
+test('shopping discovery exposes real shop categories and filters shops by category', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /const shopTypeName=x=>\(x\.provider_business_types&&x\.provider_business_types\.name\)\|\|x\.custom_type\|\|'Local shop'/);
+  assert.match(html, /const shopList=shopRows\.filter\(x=>\{/);
+  assert.match(html, /data-a=\"shoptype\"/);
+  assert.match(html, /shoptype:\(id\)=>\{S\.shopType=id;route\(\)\}/);
+});
