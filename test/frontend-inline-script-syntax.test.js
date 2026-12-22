@@ -56,3 +56,11 @@ test('customer shop profiles group products by real marketplace category', () =>
   assert.match(html, /groupedProducts\.map\(g=>secH\(esc\(g\.category\.name\)\)\+prods\(g\.items\)\)/);
   assert.match(html, /uncategorized\.length\?secH\('Other products'\)/);
 });
+
+
+test('customer shop profile falls back to its business heading when category lookup fails', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /uncategorized=productCategories\.length\?profileProducts\.filter/);
+  assert.match(html, /productCategories\.length\?groupedProducts\.map/);
+  assert.match(html, /profileProducts\.length\?secH\(shopProductHeading\(sh\.business_type\|\|sh\.custom_type\)\)\+prods\(profileProducts\)/);
+});
