@@ -47,3 +47,12 @@ test('customer shop profiles use category-specific product section headings', ()
   assert.match(html, /Groceries & everyday essentials/);
   assert.match(html, /shopProductHeading\(sh\.business_type\|\|sh\.custom_type\)/);
 });
+
+
+test('customer shop profiles group products by real marketplace category', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /api\('\/shopping\/categories'\)\.catch\(\(\)=>\(\{categories:\[\]\}\)\)/);
+  assert.match(html, /productCategories\.map\(cat=>\(\{category:cat,items:profileProducts\.filter/);
+  assert.match(html, /groupedProducts\.map\(g=>secH\(esc\(g\.category\.name\)\)\+prods\(g\.items\)\)/);
+  assert.match(html, /uncategorized\.length\?secH\('Other products'\)/);
+});
