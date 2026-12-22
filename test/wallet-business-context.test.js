@@ -87,7 +87,7 @@ test('shop wallet reads only the selected business wallet', async () => {
       { id: 'wallet-a', owner_id: 'owner-1', business_id: 'shop-a', pending_kobo: 100, available_kobo: 200 }
     ],
     wallet_transactions: [{ wallet_id: 'wallet-a', kind: 'sale', amount_kobo: 200, created_at: '2026-01-01' }],
-    commission_records: [{ business_id: 'shop-a', gross_kobo: 200, commission_kobo: 20, mode: 'jajigo_collects', settled: true }],
+    commission_records: [{ business_id: 'shop-a', gross_kobo: 200, commission_kobo: 20, mode: 'jajigo_collects', settled: true, voided: false }],
     platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
   }, calls);
   const route = harness(db).get('GET /api/wallet');
