@@ -20,6 +20,14 @@ do $type$ begin create type public.pay_mode as enum ('jajigo_collects','provider
 do $type$ begin create type public.pay_status as enum ('initialized','success','failed','refunded','partially_refunded'); exception when duplicate_object then null; end $type$;
 
 create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer');
+
+-- Minimal self-role helper so the production ACL migration can be exercised
+-- in this isolated fixture. The integration test checks its grants, not auth.
+create or replace function public.current_role_of_user()
+returns text language sql stable as $role_fixture$
+  select null::text
+$role_fixture$;
+
 create table public.businesses (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null,
@@ -202,7 +210,6 @@ create table public.withdrawal_requests (
   paid_at timestamptz
 );
 
-
 create or replace function public.customer_wallet_id(p_customer_id uuid)
 returns uuid language sql stable as $$
   select id from public.wallet_accounts where owner_id = p_customer_id and business_id is null limit 1
@@ -218,35 +225,18 @@ begin
   if p_amount is null or p_amount <= 0 then
     raise exception 'refund amount must be positive';
   end if;
-
-  -- Lock the exact customer wallet so balance and ledger movement are atomic.
   select id into v_wallet_id
   from public.wallet_accounts
   where owner_id = p_customer_id and business_id is null
   for update;
-
-  if not found then
-    raise exception 'customer wallet not found';
-  end if;
-
-  update public.wallet_accounts
-  set available_kobo = available_kobo + p_amount
-  where id = v_wallet_id;
-
-  insert into public.wallet_transactions (
-    wallet_id, payment_id, kind, amount_kobo, note
-  ) values (
-    v_wallet_id, p_payment_id, 'refund', p_amount, p_note
-  );
-
-  insert into public.customer_refunds (
-    customer_id, order_id, payment_id, amount_kobo, kind, reason
-  ) values (
-    p_customer_id, p_order_id, p_payment_id, p_amount, p_kind, p_note
-  );
+  if not found then raise exception 'customer wallet not found'; end if;
+  update public.wallet_accounts set available_kobo = available_kobo + p_amount where id = v_wallet_id;
+  insert into public.wallet_transactions (wallet_id, payment_id, kind, amount_kobo, note)
+  values (v_wallet_id, p_payment_id, 'refund', p_amount, p_note);
+  insert into public.customer_refunds (customer_id, order_id, payment_id, amount_kobo, kind, reason)
+  values (p_customer_id, p_order_id, p_payment_id, p_amount, p_kind, p_note);
 end;
 $fixture$;
-
 
 create or replace function public.apply_settlement(p_payment uuid)
 returns void language plpgsql as $fixture$
@@ -258,14 +248,12 @@ begin
   select * into b from public.businesses where id = o.business_id;
   if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   update public.orders set payment_status = 'paid', updated_at = now() where id = o.id;
-  select coalesce((value #>> '{}')::numeric, 10) into rate
-  from public.platform_settings where key = 'commission_percent_shopping';
+  select coalesce((value #>> '{}')::numeric, 10) into rate from public.platform_settings where key = 'commission_percent_shopping';
   rate := coalesce(rate, 10);
   comm := round(o.subtotal_kobo * rate / 100);
   net := o.total_kobo - comm;
   if pr.mode = 'jajigo_collects' then
-    insert into public.wallet_accounts(owner_id, business_id)
-    values (b.owner_id, b.id)
+    insert into public.wallet_accounts(owner_id, business_id) values (b.owner_id, b.id)
     on conflict (owner_id, business_id) do nothing;
     select id into w from public.wallet_accounts where owner_id = b.owner_id and business_id = b.id;
     update public.wallet_accounts set pending_kobo = pending_kobo + net where id = w;
@@ -301,7 +289,6 @@ returns trigger language plpgsql as $$ begin return new; end $$;
 create or replace function public.orders_cancel_money()
 returns trigger language plpgsql as $$ begin return new; end $$;
 
--- Trigger-only stubs used to exercise the production trigger-function ACL migration.
 create or replace function public.business_approved_notice()
 returns trigger language plpgsql as $trigger_stub$ begin return new; end $trigger_stub$;
 create or replace function public.business_id_default()
@@ -317,20 +304,13 @@ create trigger orders_cancel_money_trg
 after update of status on public.orders
 for each row execute function public.orders_cancel_money();
 
-
--- Production-like grants for the 25 RLS-enabled tables currently lacking
--- policies. This models broad legacy grants so the hardening migration can
--- prove it removes direct API access without removing service_role access.
 create table if not exists public.banners (id uuid primary key default gen_random_uuid());
-create table if not exists public.businesses (id uuid primary key default gen_random_uuid());
 create table if not exists public.complaint_events (id uuid primary key default gen_random_uuid());
 create table if not exists public.complaint_messages (id uuid primary key default gen_random_uuid());
 create table if not exists public.complaint_photos (id uuid primary key default gen_random_uuid());
 create table if not exists public.complaints (id uuid primary key default gen_random_uuid());
-create table if not exists public.customer_refunds (id uuid primary key default gen_random_uuid());
 create table if not exists public.moderation_log (id uuid primary key default gen_random_uuid());
 create table if not exists public.product_reviews (id uuid primary key default gen_random_uuid());
-create table if not exists public.promotion_events (id uuid primary key default gen_random_uuid());
 create table if not exists public.provider_days_off (id uuid primary key default gen_random_uuid());
 create table if not exists public.review_photos (id uuid primary key default gen_random_uuid());
 create table if not exists public.review_replies (id uuid primary key default gen_random_uuid());
@@ -343,9 +323,9 @@ create table if not exists public.service_reviews (id uuid primary key default g
 create table if not exists public.shop_review_photos (id uuid primary key default gen_random_uuid());
 create table if not exists public.shop_review_replies (id uuid primary key default gen_random_uuid());
 create table if not exists public.shop_review_reports (id uuid primary key default gen_random_uuid());
-create table if not exists public.shopping_cart_items (id uuid primary key default gen_random_uuid());
 create table if not exists public.user_identity (id uuid primary key default gen_random_uuid());
 create table if not exists public.verification_documents (id uuid primary key default gen_random_uuid());
+
 do $unpolicyed_table_fixture$
 declare t text;
 begin
