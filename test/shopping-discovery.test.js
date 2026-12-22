@@ -19,7 +19,7 @@ function setup(rows) {
     };
     return q;
   }};
-  const app = { get(path, ...handlers) { if (path === '/api/shopping/shops') route = handlers.at(-1); } };
+  const app = { get(path, ...handlers) { if (path === '/api/shopping/shops') route = handlers.at(-1); }, post() {}, put() {}, patch() {}, delete() {} };
   shopping({ app, db, requireAuth: () => {}, requireRole: () => {}, wrap: fn => fn,
     validate: (schema, data) => schema.parse(data), audit: () => {}, SUPABASE_URL: '' });
   return { route, calls };
