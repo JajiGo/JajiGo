@@ -77,3 +77,5 @@ jobs:
           PGPASSWORD: jajigo_test_only
           PGDATABASE: jajigo_test
         run: bash test/postgres-payment-refund-concurrency.sh
+
+# Financial audit fix branch: retain PostgreSQL 17 and payout regression gates.
