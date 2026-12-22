@@ -83,12 +83,15 @@ test('Paystack bank catalogue paginates beyond the first 100 Nigerian NUBAN bank
       wrap: fn => fn, validate: (schema, data) => schema.parse(data)
     });
     const route = routes.get('GET /api/payments/banks');
-    const res = { body: null, json(value) { this.body = value; } };
-    await route({}, res);
-    assert.equal(res.body.banks.length, 101);
-    assert.ok(res.body.banks.some(bank => bank.code === '999'));
+    const first = { body: null, json(value) { this.body = value; } };
+    const second = { body: null, json(value) { this.body = value; } };
+    await Promise.all([route({}, first), route({}, second)]);
+    assert.equal(first.body.banks.length, 101);
+    assert.equal(second.body.banks.length, 101);
+    assert.ok(first.body.banks.some(bank => bank.code === '999'));
     assert.ok(urls.some(url => url.includes('page=1')));
     assert.ok(urls.some(url => url.includes('page=2')));
+    assert.equal(urls.length, 2, 'concurrent callers should share one paginated refresh');
   } finally {
     if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
     else process.env.PAYSTACK_SECRET_KEY = previousSecret;
