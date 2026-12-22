@@ -1167,7 +1167,7 @@ insert into withdrawal_requests(
   '50000000-0000-0000-0000-000000000004',
   1000,'Test Bank','044','0123456789','Test Account'
 );
-do $same_webhook_retry$
+do $verified_state_fingerprint$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
@@ -1187,20 +1187,20 @@ begin
     1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'success_verified' then
-    raise exception 'same webhook retry did not apply later verified success: %',result;
+    raise exception 'new verified-state fingerprint did not apply later success: %',result;
   end if;
   result := public.record_paystack_withdrawal_event(
     repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
     1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'duplicate_event' then
-    raise exception 'terminal same-key retry was not idempotent: %',result;
+    raise exception 'duplicate terminal verified-state fingerprint was not idempotent: %',result;
   end if;
   if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'paid' then
-    raise exception 'same-key retry did not settle the withdrawal';
+    raise exception 'verified-state fingerprint did not settle the withdrawal';
   end if;
 end
-$same_webhook_retry$;
+$verified_state_fingerprint$;
 
 
 -- A manual rejection of a transfer that was never prepared refunds once and records the release.
