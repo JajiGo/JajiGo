@@ -7,7 +7,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   const PRODUCT_FIELDS = 'id, business_id, category_id, name, description, price_kobo, discount_percent, stock, is_morning_rush, product_images(image_url, sort_order)';
   const finalPrice = (p) => Math.round(p.price_kobo * (100 - (p.discount_percent || 0)) / 100);
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
-  const escapeLike = (s) => s.replace(/[%_,()]/g, ' ').trim();
+  const escapeLike = (s) => s.replace(/[^\\p{L}\\p{N} -]/gu, ' ').trim();
 
   async function approvedShopIds() {
     const { data } = await db.from('businesses').select('id').eq('marketplace', 'shopping').eq('verification', 'approved');
