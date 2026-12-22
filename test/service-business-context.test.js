@@ -116,3 +116,27 @@ test('specialist service businesses receive dedicated provider dashboard profile
     'Your tutoring workflow',
   ]) assert.ok(html.includes(workflow), workflow);
 });
+
+
+test('registered specialist categories receive category-specific dashboard tab labels', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const label of [
+    'Cooling repair requests', 'AC & fridge services',
+    'Site assessments', 'Solar packages',
+    'Fabrication enquiries', 'Fabrication services',
+    'Lock & key requests', 'Lock & key services',
+    'Tyre & battery requests', 'Tyre & battery services',
+    'Measurement requests', 'Windows & glass',
+    'Site enquiries', 'Building services',
+    'Installation requests', 'CCTV & satellite services',
+    'Pickup requests', 'Delivery areas & rates',
+    'Trip requests', 'Transport options',
+    'Garden enquiries', 'Garden services',
+    'Home-support requests', 'Support services',
+    'Painting enquiries', 'Painting services',
+    'Ceiling enquiries', 'Ceiling designs',
+    'Print & design orders', 'Orders in production',
+    'Tiling enquiries', 'Tiling services',
+    'Lesson enquiries', 'Subjects & lessons',
+  ]) assert.ok(html.includes(label), label);
+});
