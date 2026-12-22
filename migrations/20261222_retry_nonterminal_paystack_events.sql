@@ -22,7 +22,7 @@ as $function$
 declare
   wr public.withdrawal_requests;
   inserted_count integer;
-  prior_outcome text;
+  retry_count integer;
   final_status text := lower(coalesce(p_transfer_status,''));
   released boolean := false;
 begin
@@ -38,27 +38,23 @@ begin
   get diagnostics inserted_count = row_count;
   if inserted_count = 0 then
     -- Paystack may retry the same signed webhook after its verification API
-    -- changes from pending/mismatch to a conclusive state. Reprocess only
-    -- previously non-terminal outcomes; terminal events remain idempotent.
-    select outcome into prior_outcome
-    from public.paystack_withdrawal_events
+    -- changes from pending/mismatch to a conclusive state. The conditional
+    -- UPDATE locks the event row and only reopens explicitly non-terminal outcomes.
+    update public.paystack_withdrawal_events
+    set event_type=coalesce(nullif(p_event_type,''),'unknown'),
+        transfer_reference=p_transfer_reference,
+        transfer_status=coalesce(nullif(final_status,''),'unknown'),
+        amount_kobo=p_amount_kobo,
+        currency=p_currency,
+        outcome='received',
+        processed_at=null
     where event_key=p_event_key
-    for update;
-
-    if prior_outcome in (
-      'non_final','stale_non_final','unknown_state_frozen',
-      'verification_mismatch','orphan','unknown_status'
-    ) then
-      update public.paystack_withdrawal_events
-      set event_type=coalesce(nullif(p_event_type,''),'unknown'),
-          transfer_reference=p_transfer_reference,
-          transfer_status=coalesce(nullif(final_status,''),'unknown'),
-          amount_kobo=p_amount_kobo,
-          currency=p_currency,
-          outcome='received',
-          processed_at=null
-      where event_key=p_event_key;
-    else
+      and outcome in (
+        'non_final','stale_non_final','unknown_state_frozen',
+        'verification_mismatch','orphan','unknown_status'
+      );
+    get diagnostics retry_count = row_count;
+    if retry_count = 0 then
       return jsonb_build_object('status','duplicate_event');
     end if;
   end if;
