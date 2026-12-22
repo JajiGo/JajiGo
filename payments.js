@@ -718,10 +718,10 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           String(transfer.amount ?? ''),
           String(transfer.currency || '').toUpperCase(),
           String(recipient.recipient_code || ''),
-          String(details.account_number || '').replace(/\\D/g, ''),
+          String(details.account_number || '').replace(/\D/g, ''),
           String(details.bank_code || ''),
           String(transfer.transfer_code || '')
-        ].join('\\n');
+        ].join('\n');
         const eventKey = crypto.createHash('sha256').update(eventFingerprint).digest('hex');
         const { data: eventResult, error } = await db.rpc('record_paystack_withdrawal_event', {
           p_event_key: eventKey,
