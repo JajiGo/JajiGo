@@ -32,4 +32,7 @@ test('shopping discovery exposes real shop categories and filters shops by categ
   assert.match(html, /const shopList=shopRows\.filter\(x=>\{/);
   assert.match(html, /data-a=\"shoptype\"/);
   assert.match(html, /shoptype:\(id\)=>\{S\.shopType=id;route\(\)\}/);
+  assert.match(html, /data-a=\"loadshops\"/);
+  assert.match(html, /S\.shopRows=\(S\.shopRows\|\|\[\]\)\.concat\(r\.shops\|\|\[\]\)/);
+  assert.match(html, /limit=30&offset=/);
 });
