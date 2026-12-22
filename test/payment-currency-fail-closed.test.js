@@ -200,7 +200,7 @@ test('fee-on-top surplus without requested_amount never becomes customer wallet 
     post() {}, patch() {}, put() {}
   };
   try {
-    registerPayments({
+    payments({
       app, db,
       requireAuth: (_req, _res, next) => next(),
       requireRole: () => (_req, _res, next) => next(),
@@ -267,7 +267,7 @@ test('malformed verified payment amount is audited and never reaches settlement'
     post() {}, patch() {}, put() {}
   };
   try {
-    registerPayments({
+    payments({
       app, db,
       requireAuth: (_req, _res, next) => next(),
       requireRole: () => (_req, _res, next) => next(),
