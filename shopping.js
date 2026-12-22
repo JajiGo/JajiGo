@@ -36,11 +36,29 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/shopping/shops', wrap(async (req, res) => {
-    let q = db.from('businesses').select(SHOP_FIELDS).eq('marketplace', 'shopping').eq('verification', 'approved').limit(50);
-    if (req.query.q) q = q.ilike('name', `%${escapeLike(String(req.query.q))}%`);
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const requestedOffset = Number.parseInt(req.query.offset, 10);
+    const pageSize = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(50, requestedLimit)) : 50;
+    const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(1000000, requestedOffset)) : 0;
+    let q = db.from('businesses').select(SHOP_FIELDS, { count: 'exact' })
+      .eq('marketplace', 'shopping').eq('verification', 'approved')
+      .order('created_at', { ascending: false });
+    const term = req.query.q ? escapeLike(String(req.query.q)).slice(0, 80) : '';
+    if (term) q = q.or(`name.ilike.%${term}%,address.ilike.%${term}%,custom_type.ilike.%${term}%`);
     if (req.query.morning_rush === 'true') q = q.eq('morning_rush_approved', true);
-    const { data } = await q;
-    res.json({ shops: data });
+    const { data, count, error } = await q.range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const shops = data || [];
+    res.json({
+      shops,
+      pagination: {
+        limit: pageSize,
+        offset,
+        total: Number.isFinite(count) ? count : null,
+        has_more: shops.length === pageSize && (count == null || offset + shops.length < count),
+        next_offset: shops.length === pageSize ? offset + shops.length : null,
+      },
+    });
   }));
 
   app.get('/api/shopping/shops/:id', wrap(async (req, res) => {
