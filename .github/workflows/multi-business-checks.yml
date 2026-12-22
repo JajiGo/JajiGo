@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feature/multi-business-context
+      - design/premium-luxury-home
   pull_request:
     branches:
       - main
+      - feature/multi-business-context
 
 jobs:
   test:
