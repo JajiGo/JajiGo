@@ -68,7 +68,7 @@ test('customer shop profile falls back to its business heading when category loo
 
 test('bottom navigation uses accessible translucent glass styling', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.match(html, /nav\\.tabs\\{[^}]*backdrop-filter:blur\\(22px\\) saturate\\(165%\\)/);
-  assert.match(html, /nav\\.tabs\\{[^}]*-webkit-backdrop-filter:blur\\(22px\\) saturate\\(165%\\)/);
-  assert.match(html, /nav\\.tabs\\{[^}]*env\\(safe-area-inset-bottom,0px\\)/);
+  assert.match(html, /nav\.tabs\{[^}]*backdrop-filter:blur\(22px\) saturate\(165%\)/);
+  assert.match(html, /nav\.tabs\{[^}]*-webkit-backdrop-filter:blur\(22px\) saturate\(165%\)/);
+  assert.match(html, /nav\.tabs\{[^}]*env\(safe-area-inset-bottom,0px\)/);
 });
