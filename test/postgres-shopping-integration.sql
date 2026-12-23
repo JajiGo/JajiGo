@@ -1006,7 +1006,7 @@ begin
   end if;
 
   result := public.record_paystack_withdrawal_event(
-    repeat('g',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
+    repeat('0',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
     10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'success_verified' then
