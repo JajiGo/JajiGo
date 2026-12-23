@@ -301,14 +301,22 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.put('/api/provider/hours', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ days: z.array(z.object({ weekday: z.number().int().min(0).max(6), start: z.string().regex(HHMM), end: z.string().regex(HHMM) })).max(7),
-      days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60) }), req.body);
+      days_off: z.array(z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)).max(60) }), req.body);
     if (new Set(b.days.map((d) => d.weekday)).size !== b.days.length) throw fail(400, 'Each weekday can only appear once.');
     if (b.days.some((d) => d.end <= d.start)) throw fail(400, 'Closing time must be after opening time.');
+    const validDate = (value) => {
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    };
+    if (b.days_off.some((day) => !validDate(day))) throw fail(400, 'Each day off must be a real calendar date.');
     const biz = await myBiz(req);
-    if (b.days.length) await db.from('provider_availability').upsert(b.days.map((d) => ({ business_id: biz.id, weekday: d.weekday, start_time: d.start, end_time: d.end })), { onConflict: 'business_id,weekday' });
-    await db.from('provider_availability').delete().eq('business_id', biz.id).not('weekday', 'in', `(${b.days.length ? b.days.map((d) => d.weekday).join(',') : '9'})`);
-    if (b.days_off.length) await db.from('provider_days_off').upsert(b.days_off.map((day) => ({ business_id: biz.id, day })), { onConflict: 'business_id,day' });
-    await db.from('provider_days_off').delete().eq('business_id', biz.id).not('day', 'in', `(${b.days_off.length ? b.days_off.join(',') : '1900-01-01'})`);
+    const { error } = await db.rpc('save_provider_schedule', {
+      p_business_id: biz.id,
+      p_days: b.days,
+      p_days_off: b.days_off
+    });
+    if (error) throw error;
     res.json({ ok: true });
   }));
 
