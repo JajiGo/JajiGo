@@ -38,6 +38,20 @@ create table public.businesses (
   constraint one_business_per_owner unique (owner_id),
   constraint businesses_owner_id_marketplace_key unique (owner_id, marketplace)
 );
+create table public.provider_availability (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  weekday integer not null check (weekday between 0 and 6),
+  start_time time not null,
+  end_time time not null,
+  unique (business_id, weekday)
+);
+create table public.provider_days_off (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  day date not null,
+  unique (business_id, day)
+);
 create table public.products (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id),
