@@ -12,7 +12,7 @@ security definer
 set search_path = public
 as $function$
 begin
-  if p_business_id is null or jsonb_typeof(p_days) <> 'array' then
+  if p_business_id is null or coalesce(jsonb_typeof(p_days), 'null') <> 'array' then
     raise exception 'invalid_provider_schedule';
   end if;
 
