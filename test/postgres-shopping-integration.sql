@@ -709,6 +709,30 @@ insert into withdrawal_requests(
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 
+\\i migrations/20261223160000_harden_paystack_withdrawal_events.sql
+
+do $paystack_event_table_acl$
+begin
+  if not (select relrowsecurity from pg_class
+          where oid='public.paystack_withdrawal_events'::regclass) then
+    raise exception 'Paystack withdrawal events must have RLS enabled';
+  end if;
+  if has_table_privilege('anon','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('anon','public.paystack_withdrawal_events','INSERT')
+     or has_table_privilege('authenticated','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('authenticated','public.paystack_withdrawal_events','INSERT')
+     or has_table_privilege('service_role','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('service_role','public.paystack_withdrawal_events','INSERT') then
+    raise exception 'Paystack event table must not be directly accessible by API roles';
+  end if;
+  if not has_function_privilege('service_role',
+    'public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)','EXECUTE') then
+    raise exception 'trusted event RPC must remain executable by service_role';
+  end if;
+end
+$paystack_event_table_acl$;
+
+
 do $legacy_paid_transfer_evidence$
 begin
   if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'paid' then
