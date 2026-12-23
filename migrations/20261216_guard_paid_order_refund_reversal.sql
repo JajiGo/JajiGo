@@ -31,6 +31,15 @@ begin
       where order_id = new.id and not voided
       for update;
 
+      -- A paid order without its commission/payment ownership record cannot
+      -- prove who collected the funds or what seller balance must be reversed.
+      -- Never mint a customer wallet refund from an incomplete financial record.
+      if not found then
+        raise exception using
+          message = 'REFUND_REVERSAL_FAILED: paid order has no active commission record; financial reconciliation is required',
+          errcode = 'P0001';
+      end if;
+
       if found then
         pid := cr.payment_id;
 
