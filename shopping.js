@@ -1,6 +1,7 @@
 // JajiGo Shopping marketplace API (Step 3)
 const crypto = require('crypto');
 const { z } = require('zod');
+const { businessImagePath, isRealImage } = require('./shopping-image-security');
 
 module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, validate, audit, SUPABASE_URL }) {
   const SHOP_FIELDS = 'id, name, description, address, phone, logo_url, cover_url, opening_hours, offers_delivery, morning_rush_approved, business_type_id, custom_type, provider_business_types(name)';
@@ -274,25 +275,9 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     image_urls: z.array(z.string().url()).max(6).optional(),
   });
   const PRODUCT_BUCKET = 'product-images', COVER_BUCKET = 'covers';
-  const storagePrefix = (bucket) => SUPABASE_URL + '/storage/v1/object/public/' + bucket + '/';
-  function businessImagePath(url, bucket, businessId) {
-    try {
-      const parsed = new URL(url), base = new URL(storagePrefix(bucket));
-      if (parsed.origin !== base.origin || parsed.search || parsed.hash || !parsed.pathname.startsWith(base.pathname)) return null;
-      const path = decodeURIComponent(parsed.pathname.slice(base.pathname.length));
-      const parts = path.split('/');
-      if (parts.length !== 2 || parts[0] !== businessId || !/^[a-f0-9-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(parts[1]) || path.includes('..')) return null;
-      return path;
-    } catch (_) { return null; }
-  }
-  function isRealImage(buf) {
-    return (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
-      buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ||
-      (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP');
-  }
   async function verifyBusinessImages(urls, bucket, businessId) {
     for (const url of [...new Set(urls)]) {
-      const path = businessImagePath(url, bucket, businessId);
+      const path = businessImagePath(url, SUPABASE_URL, bucket, businessId);
       if (!path) throw fail(400, 'Images must belong to the selected business and be uploaded through JajiGo');
       const { data, error } = await db.storage.from(bucket).download(path);
       if (error || !data) throw fail(400, 'Image upload not found. Please upload it again.');
