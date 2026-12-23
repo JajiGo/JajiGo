@@ -987,7 +987,7 @@ declare
   result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '81000000-0000-0000-0000-000000000004',
+    '81000000-0000-0000-0000-000000000010',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_retry_nonfinal_004','RCP_test_retry',null
   );
@@ -1012,7 +1012,7 @@ begin
   if result->>'status' <> 'success_verified' then
     raise exception 'later verified success was suppressed after pending replay: %',result;
   end if;
-  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000004') <> 'paid' then
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000010') <> 'paid' then
     raise exception 'later verified success did not mark the withdrawal paid';
   end if;
   if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 65000 then
