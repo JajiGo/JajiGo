@@ -824,6 +824,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     }
     const { data: cr, error: commissionError } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled, voided').eq('business_id', shop.id).eq('voided', false);
     if (commissionError) throw commissionError;
+    if (!w && (cr || []).length) throw fail(409, 'Wallet account is missing despite recorded business activity. Support reconciliation is required.');
     const sum = (l, f) => (l || []).reduce((s, x) => s + f(x), 0);
     const { data: ms, error: settingsError } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
     if (settingsError) throw settingsError;
