@@ -159,6 +159,29 @@ begin
     return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', o.id);
   end if;
 
+  -- Cancellation may already have returned the order's funds to the
+  -- customer's internal wallet. A late Paystack verification must record
+  -- the provider payment as refunded without crediting that wallet again.
+  if o.payment_status = 'refunded' then
+    update payment_records
+    set status = 'refunded',
+        verified_at = now(),
+        channel = p_channel,
+        raw_response = p_raw
+    where id = pr.id;
+
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'late_payment_already_refunded',
+      'payment_records',
+      pr.id::text,
+      jsonb_build_object('order_id', o.id, 'amount', pr.amount_kobo,
+                         'reason', 'order cancellation already refunded customer wallet')
+    );
+
+    return jsonb_build_object('status', 'already_refunded', 'order_id', o.id);
+  end if;
+
   if o.status in ('cancelled', 'rejected')
      or o.payment_status <> 'unpaid'
      or pr.amount_kobo + o.credit_applied_kobo <> o.total_kobo then
