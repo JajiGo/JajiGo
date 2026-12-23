@@ -544,7 +544,7 @@ test('replayed signed webhook with unchanged verified state reuses the same idem
   const db = {
     async rpc(name, args) {
       rpcCalls.push({ name, args });
-      return { data: { status: rpcCalls.length === 1 ? 'success_verified' : 'duplicate_event' }, error: null };
+      return { data: { status: 'success_verified', duplicate: rpcCalls.length > 1 }, error: null };
     }
   };
   const route = webhookRouteHarness(db);
