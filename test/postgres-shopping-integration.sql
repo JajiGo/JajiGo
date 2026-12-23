@@ -992,13 +992,13 @@ begin
     'jajigo_wd_retry_nonfinal_004','RCP_test_retry',null
   );
   result := public.record_paystack_withdrawal_event(
-    repeat('f',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    repeat('8',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
     10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'non_final' then raise exception 'initial pending webhook was not retryable: %',result; end if;
 
   result := public.record_paystack_withdrawal_event(
-    repeat('f',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    repeat('8',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
     10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'non_final' or coalesce((result->>'duplicate')::boolean,false) is not true then
@@ -1006,7 +1006,7 @@ begin
   end if;
 
   result := public.record_paystack_withdrawal_event(
-    repeat('0',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
+    repeat('9',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
     10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
   if result->>'status' <> 'success_verified' then
