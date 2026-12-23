@@ -203,3 +203,86 @@ SQL
 echo 'POSTGRES WALLET-CREDIT CONCURRENCY TESTS PASSED: full and partial credit retries'
 
 echo 'POSTGRES CONCURRENCY TESTS PASSED: last-unit stock race and same-key replay'
+
+
+# Morning Rush: mixed carts count as breakfast orders, and the daily cap is
+# serialized by the business row inside create_shopping_checkout.
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into profiles(id) values
+ ('10000000-0000-0000-0000-000000000104'),
+ ('10000000-0000-0000-0000-000000000105')
+on conflict do nothing;
+
+insert into businesses(id,owner_id,marketplace,name,verification,morning_rush_approved,morning_enabled,morning_paused,morning_open,morning_close,morning_max_orders)
+values
+ ('20000000-0000-0000-0000-000000000105','10000000-0000-0000-0000-000000000101','shopping','Morning Cap Race','approved',true,true,false,'06:00','10:00',1),
+ ('20000000-0000-0000-0000-000000000106','10000000-0000-0000-0000-000000000101','shopping','Morning Mixed Cart','approved',true,true,false,'06:00','10:00',null)
+on conflict (id) do update set morning_max_orders=excluded.morning_max_orders;
+
+insert into products(id,business_id,name,price_kobo,stock,is_available,is_approved,is_morning_rush,morning_rush_status)
+values
+ ('30000000-0000-0000-0000-000000000105','20000000-0000-0000-0000-000000000105','Breakfast A',1000,1,true,true,true,'approved'),
+ ('30000000-0000-0000-0000-000000000106','20000000-0000-0000-0000-000000000105','Breakfast B',1000,1,true,true,true,'approved'),
+ ('30000000-0000-0000-0000-000000000107','20000000-0000-0000-0000-000000000106','Mixed breakfast item',1000,2,true,true,true,'approved'),
+ ('30000000-0000-0000-0000-000000000108','20000000-0000-0000-0000-000000000106','Regular item',1000,2,true,true,false,null)
+on conflict (id) do nothing;
+
+insert into shopping_cart_items(customer_id,product_id,quantity) values
+ ('10000000-0000-0000-0000-000000000104','30000000-0000-0000-0000-000000000105',1),
+ ('10000000-0000-0000-0000-000000000105','30000000-0000-0000-0000-000000000106',1);
+SQL
+
+# First prove that one breakfast line makes a mixed cart a Morning Rush order.
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into shopping_cart_items(customer_id,product_id,quantity) values
+ ('10000000-0000-0000-0000-000000000101','30000000-0000-0000-0000-000000000107',1),
+ ('10000000-0000-0000-0000-000000000101','30000000-0000-0000-0000-000000000108',1);
+select public.create_shopping_checkout(
+ '10000000-0000-0000-0000-000000000101','pickup',null,null,null,
+ '40000000-0000-0000-0000-000000000105'
+);
+do $assert_mixed_morning$
+begin
+ if (select is_morning_rush from orders
+     where customer_id='10000000-0000-0000-0000-000000000101'
+       and business_id='20000000-0000-0000-0000-000000000106'
+     order by created_at desc limit 1) is not true then
+   raise exception 'mixed cart containing a breakfast item was not classified as Morning Rush';
+ end if;
+end
+$assert_mixed_morning$;
+SQL
+
+# Two customers race for a shop's single remaining Morning Rush order slot.
+checkout '10000000-0000-0000-0000-000000000104' '40000000-0000-0000-0000-000000000106' "$tmp/morning-a.log" &
+pid_a=$!
+checkout '10000000-0000-0000-0000-000000000105' '40000000-0000-0000-0000-000000000107' "$tmp/morning-b.log" &
+pid_b=$!
+set +e
+wait "$pid_a"; morning_a=$?
+wait "$pid_b"; morning_b=$?
+set -e
+if { [ "$morning_a" -eq 0 ] && [ "$morning_b" -eq 0 ]; } || { [ "$morning_a" -ne 0 ] && [ "$morning_b" -ne 0 ]; }; then
+ cat "$tmp/morning-a.log" "$tmp/morning-b.log"
+ echo "Expected exactly one Morning Rush checkout to win the daily cap race" >&2
+ exit 1
+fi
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+do $assert_morning_cap$
+begin
+ if (select count(*) from orders
+     where business_id='20000000-0000-0000-0000-000000000105'
+       and is_morning_rush=true
+       and created_at >= (date_trunc('day',now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos')
+       and status not in ('rejected','cancelled')) <> 1 then
+   raise exception 'Morning Rush daily cap allowed other than one active order';
+ end if;
+ if (select count(*) from shopping_cart_items
+     where product_id in ('30000000-0000-0000-0000-000000000105','30000000-0000-0000-0000-000000000106')) <> 1 then
+   raise exception 'losing Morning Rush checkout cart was not preserved';
+ end if;
+end
+$assert_morning_cap$;
+SQL
+
+echo 'POSTGRES MORNING RUSH TESTS PASSED: mixed-cart classification and concurrent daily-cap enforcement'
