@@ -182,6 +182,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   // ---------- PROVIDER DASHBOARD ----------
   async function myBiz(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let q = db.from('businesses').select('id, name, verification, on_site_service, owner_id, marketplace, custom_type, business_type_id, provider_business_types(name)')
       .eq('owner_id', req.user.id).eq('marketplace', 'services');
     if (requestedId) q = q.eq('id', requestedId);
