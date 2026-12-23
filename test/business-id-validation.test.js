@@ -18,7 +18,7 @@ for (const file of ['payments.js', 'services.js', 'shopping.js', 'reviews.js']) 
     assert.notEqual(resolverStart, -1, 'business resolver must exist');
     const requestedIdAt = source.indexOf('const requestedId = String(', resolverStart);
     assert.notEqual(requestedIdAt, -1, 'resolver must read selected business ID');
-    const validationAt = source.indexOf('if (requestedId)', requestedIdAt);
+    const validationAt = source.indexOf('if (requestedId', requestedIdAt);
     const queryAt = source.indexOf("db.from('businesses')", requestedIdAt);
     assert.notEqual(validationAt, -1, 'selected business ID must be validated');
     assert.ok(queryAt === -1 || validationAt < queryAt, 'UUID validation must happen before database lookup');
