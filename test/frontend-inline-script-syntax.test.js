@@ -72,3 +72,14 @@ test('bottom navigation uses accessible translucent glass styling', () => {
   assert.match(html, /nav\.tabs\{[^}]*-webkit-backdrop-filter:blur\(22px\) saturate\(165%\)/);
   assert.match(html, /nav\.tabs\{[^}]*env\(safe-area-inset-bottom,0px\)/);
 });
+
+
+test('browser auth retry, payment return, and promo tracking support older mobile browsers', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /if\(retry&&localStorage\.getItem\('r'\)&&await refresh\(\)\)return apiRaw\(p,o,false\);A\.out\(\);throw new Error\('Your session expired/);
+  assert.match(html, /typeof crypto\.randomUUID==='function'/);
+  assert.match(html, /typeof crypto\.getRandomValues==='function'/);
+  assert.match(html, /Math\.random\(\)\*16/);
+  assert.match(html, /if\(!S\.t\)\{if\(ref\)localStorage\.setItem\('jg_pending_payverify_ref',ref\)/);
+  assert.match(html, /const pendingPayRef=localStorage\.getItem\('jg_pending_payverify_ref'\);if\(pendingPayRef\)\{localStorage\.removeItem\('jg_pending_payverify_ref'\);location\.hash='#\/payverify\/'\+pendingPayRef\}/);
+});
