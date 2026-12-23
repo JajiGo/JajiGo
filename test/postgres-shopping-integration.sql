@@ -954,7 +954,7 @@ begin
     repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
     25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
   );
-  if result->>'status' <> 'duplicate_event' then raise exception 'duplicate event was not ignored: %',result; end if;
+  if result->>'status' <> 'success_verified' or coalesce((result->>'duplicate')::boolean,false) is not true then raise exception 'duplicate success event did not preserve its terminal outcome: %',result; end if;
   if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'paid' then
     raise exception 'verified success did not mark withdrawal paid';
   end if;
@@ -969,6 +969,57 @@ begin
   end if;
 end
 $success_event$;
+
+-- A repeated non-final verification must remain retryable, and a later
+-- verified success with a new state fingerprint must still be processed.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000004',
+  '50000000-0000-0000-0000-000000000004',
+  10000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $retry_non_final_event$
+declare
+  result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000004',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_retry_nonfinal_004','RCP_test_retry',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('d',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' then raise exception 'initial pending webhook was not retryable: %',result; end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('d',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' or coalesce((result->>'duplicate')::boolean,false) is not true then
+    raise exception 'duplicate pending webhook was incorrectly acknowledged: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('e',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'later verified success was suppressed after pending replay: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000004') <> 'paid' then
+    raise exception 'later verified success did not mark the withdrawal paid';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 65000 then
+    raise exception 'non-final webhook replay changed available wallet funds';
+  end if;
+end
+$retry_non_final_event$;
 
 -- A verified failure returns a reservation once, even if another final event arrives.
 insert into withdrawal_requests(
