@@ -32,10 +32,12 @@ function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSec
   let body;
   try { body = asBuffer(rawBody); } catch (_) { return false; }
 
+  const configuredWebhookSecrets = [...new Set([...(Array.isArray(webhookSecrets) ? webhookSecrets : []), webhookSecret]
+    .filter(value => typeof value === 'string' && value.length > 0))];
+
   if (signature.includes('t=') || signature.includes('v1=')) {
     // Paystack may send two v1 values while a signing secret is being rotated.
-    const secrets = [...new Set([...(Array.isArray(webhookSecrets) ? webhookSecrets : []), webhookSecret]
-      .filter(value => typeof value === 'string' && value.length > 0))];
+    const secrets = configuredWebhookSecrets;
     if (!secrets.length) return false;
     const fields = signature.split(',').map(x => x.trim());
     const timestampFields = fields.filter(x => x.startsWith('t='));
@@ -57,8 +59,10 @@ function verifyPaystackWebhookSignature({ rawBody, signature, secret, webhookSec
     });
   }
 
-  // Legacy X-Paystack-Signature is signed with the API secret key (sk_).
-  if (!secret || typeof secret !== 'string') return false;
+  // Legacy X-Paystack-Signature is accepted only during deployments that have
+  // not configured a dedicated webhook signing secret. Never let it bypass
+  // timestamp validation once the dedicated secret is enabled.
+  if (configuredWebhookSecrets.length || !secret || typeof secret !== 'string') return false;
   const expected = crypto.createHmac('sha512', secret).update(body).digest('hex');
   return safeHexEqual(expected, signature);
 }
