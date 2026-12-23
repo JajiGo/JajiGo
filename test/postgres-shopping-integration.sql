@@ -2015,7 +2015,7 @@ begin
     raise exception 'service_role retains unnecessary audit mutation privileges';
   end if;
   if not has_sequence_privilege('service_role','public.financial_audit_log_id_seq','USAGE')
-     or not has_sequence_privilege('service_role','public.financial_audit_log_id_seq','SELECT') then
+     or has_sequence_privilege('service_role','public.financial_audit_log_id_seq','SELECT') then
     raise exception 'service_role lost required audit sequence privileges';
   end if;
 end
