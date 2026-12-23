@@ -1296,8 +1296,8 @@ begin
     repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
     1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
   );
-  if result->>'status' <> 'duplicate_event' then
-    raise exception 'duplicate terminal verified-state fingerprint was not idempotent: %',result;
+  if result->>'status' <> 'success_verified' or coalesce((result->>'duplicate')::boolean,false) is not true then
+    raise exception 'duplicate terminal verified-state fingerprint did not preserve its verified outcome: %',result;
   end if;
   if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'paid' then
     raise exception 'verified-state fingerprint did not settle the withdrawal';
