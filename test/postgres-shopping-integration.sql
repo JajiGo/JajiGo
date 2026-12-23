@@ -709,7 +709,7 @@ insert into withdrawal_requests(
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 
-\\i migrations/20261223160000_harden_paystack_withdrawal_events.sql
+\i migrations/20261223160000_harden_paystack_withdrawal_events.sql
 
 do $paystack_event_table_acl$
 begin
@@ -1722,7 +1722,7 @@ $available_wallet_reconciliation$;
 
 
 -- Atomic provider schedule persistence uses the exact business authorized by the API.
-\\i migrations/20261223140000_atomic_provider_schedule.sql
+\i migrations/20261223140000_atomic_provider_schedule.sql
 
 do $provider_schedule_rpc$
 declare
