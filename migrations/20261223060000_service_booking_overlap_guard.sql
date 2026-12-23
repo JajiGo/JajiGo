@@ -92,7 +92,7 @@ end
 $booking_duration_snapshot$;
 
 create trigger service_bookings_set_duration_snapshot
-before insert or update of service_id, duration_minutes_snapshot
+before insert or update
 on public.service_bookings
 for each row
 execute function public.set_service_booking_duration_snapshot();
