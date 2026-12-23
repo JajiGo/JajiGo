@@ -373,13 +373,26 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     res.json({ owed: Object.values(by).sort((a, b) => b.owed_kobo - a.owed_kobo) });
   }));
   app.post('/api/admin/commissions/clear', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const b = validate(z.object({ business_id: z.string().uuid() }), req.body);
-    const { data } = await db.from('commission_records').update({ settled: true }).eq('business_id', b.business_id).eq('mode', 'provider_collects').eq('settled', false).eq('voided', false).select('commission_kobo');
-    const total = (data || []).reduce((s, x) => s + x.commission_kobo, 0);
-    if (!data || !data.length) throw fail(404, 'Nothing owed');
-    await log(req.user.id, 'commission_cleared', 'businesses', b.business_id, { records: data.length, total_kobo: total });
-    const { data: biz } = await db.from('businesses').select('owner_id').eq('id', b.business_id).single();
-    await notify(biz.owner_id, 'Commission cleared', `JajiGo received ₦${(total / 100).toLocaleString()}. Thank you!`, 'commission');
-    res.json({ ok: true, total_kobo: total });
+    const b = validate(z.object({
+      business_id: z.string().uuid(),
+      payment_reference: z.string().trim().min(3).max(120),
+    }), req.body);
+    const { data, error } = await db.rpc('clear_provider_commissions_atomic', {
+      p_business_id: b.business_id,
+      p_admin_id: req.user.id,
+      p_payment_reference: b.payment_reference,
+    });
+    if (error) {
+      if (String(error.message || '').includes('commission_payment_reference_required')) {
+        throw fail(400, 'A valid receipt or transfer reference is required');
+      }
+      if (String(error.message || '').includes('commission_clear_forbidden')) throw fail(403, 'Admin access required');
+      throw error;
+    }
+    if (!data || data.status !== 'cleared') throw fail(404, 'Nothing owed');
+    try {
+      await notify(data.owner_id, 'Commission cleared', `JajiGo received ₦${(Number(data.total_kobo) / 100).toLocaleString()}. Reference: ${b.payment_reference}`, 'commission');
+    } catch (e) {}
+    res.json({ ok: true, total_kobo: Number(data.total_kobo), payment_reference: b.payment_reference });
   }));
 };
