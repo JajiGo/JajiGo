@@ -273,7 +273,36 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     low_stock_alert: z.number().int().min(0).optional(), is_available: z.boolean().optional(),
     image_urls: z.array(z.string().url()).max(6).optional(),
   });
-  const validImage = (u) => u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/product-images/`);
+  const PRODUCT_BUCKET = 'product-images', COVER_BUCKET = 'covers';
+  const storagePrefix = (bucket) => \`${SUPABASE_URL}/storage/v1/object/public/\${bucket}/\`;
+  function businessImagePath(url, bucket, businessId) {
+    try {
+      const parsed = new URL(url), base = new URL(storagePrefix(bucket));
+      if (parsed.origin !== base.origin || parsed.search || parsed.hash || !parsed.pathname.startsWith(base.pathname)) return null;
+      const path = decodeURIComponent(parsed.pathname.slice(base.pathname.length));
+      const parts = path.split('/');
+      if (parts.length !== 2 || parts[0] !== businessId || !/^[a-f0-9-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(parts[1]) || path.includes('..')) return null;
+      return path;
+    } catch (_) { return null; }
+  }
+  function isRealImage(buf) {
+    return (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
+      buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ||
+      (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP');
+  }
+  async function verifyBusinessImages(urls, bucket, businessId) {
+    for (const url of [...new Set(urls)]) {
+      const path = businessImagePath(url, bucket, businessId);
+      if (!path) throw fail(400, 'Images must belong to the selected business and be uploaded through JajiGo');
+      const { data, error } = await db.storage.from(bucket).download(path);
+      if (error || !data) throw fail(400, 'Image upload not found. Please upload it again.');
+      const buf = Buffer.from(await data.arrayBuffer());
+      if (buf.length > 6 * 1024 * 1024 || !isRealImage(buf)) {
+        await db.storage.from(bucket).remove([path]);
+        throw fail(400, 'Use a real JPEG, PNG or WebP image under 6 MB');
+      }
+    }
+  }
 
   app.get('/api/seller/products', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
@@ -284,7 +313,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/seller/products', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const { image_urls = [], ...p } = validate(productSchema, req.body);
-    if (!image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
+    await verifyBusinessImages(image_urls, PRODUCT_BUCKET, shop.id);
     const { data, error } = await db.from('products').insert({ ...p, business_id: shop.id }).select('id').single();
     if (error) throw error;
     if (image_urls.length) await db.from('product_images').insert(image_urls.map((image_url, i) => ({ product_id: data.id, image_url, sort_order: i })));
@@ -294,7 +323,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.patch('/api/seller/products/:id', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const { image_urls, ...p } = validate(productSchema.partial(), req.body);
-    if (image_urls && !image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
+    if (image_urls) await verifyBusinessImages(image_urls, PRODUCT_BUCKET, shop.id);
     const { data } = await db.from('products').update(p).eq('id', req.params.id).eq('business_id', shop.id).select('id').maybeSingle();
     if (!data) throw fail(404, 'Product not found');
     if (image_urls) {
@@ -407,8 +436,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.patch('/api/seller/shop/banner', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const b = validate(z.object({ cover_url: z.string().url().nullable() }), req.body);
-    const allowed = b.cover_url === null || b.cover_url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/covers/${req.user.id}/`);
-    if (!allowed) throw fail(400, 'Please upload the banner through JajiGo first.');
+    if (b.cover_url !== null) await verifyBusinessImages([b.cover_url], COVER_BUCKET, shop.id);
     const { error } = await db.from('businesses').update({ cover_url: b.cover_url }).eq('id', shop.id).eq('owner_id', req.user.id);
     if (error) throw error;
     res.json({ ok: true, cover_url: b.cover_url });
@@ -512,7 +540,8 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ bucket: z.enum(['logos', 'covers', 'product-images', 'portfolio', 'documents']), filename: z.string().min(1).max(100) }), req.body);
     const ext = (b.filename.split('.').pop() || '').toLowerCase();
     if (!['jpg', 'jpeg', 'png', 'webp', 'pdf'].includes(ext) || (ext === 'pdf' && b.bucket !== 'documents')) throw fail(400, 'Unsupported file type');
-    const path = `${req.user.id}/${crypto.randomUUID()}.${ext}`;
+    const shop = ['product-images', 'covers'].includes(b.bucket) ? await myShop(req) : null;
+    const path = `${shop ? shop.id : req.user.id}/${crypto.randomUUID()}.${ext}`;
     const { data, error } = await db.storage.from(b.bucket).createSignedUploadUrl(path);
     if (error) throw error;
     res.json({ signed_url: data.signedUrl, token: data.token, path, public_url: `${SUPABASE_URL}/storage/v1/object/public/${b.bucket}/${path}` });
