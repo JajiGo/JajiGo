@@ -517,6 +517,69 @@ test('same signed webhook gets a new idempotency key when verified transfer stat
   }
 });
 
+
+test('replayed signed webhook with unchanged verified state reuses the same idempotency key', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+  const previousFetch = global.fetch;
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = webhookSecret;
+  const rpcCalls = [];
+  global.fetch = async () => ({
+    ok: true,
+    async json() {
+      return { status: true, data: {
+        reference: 'jajigo_wd_duplicate_same_state',
+        status: 'success',
+        amount: 25000,
+        currency: 'NGN',
+        transfer_code: 'TRF_duplicate',
+        recipient: {
+          recipient_code: 'RCP_duplicate',
+          details: { account_number: '0123456789', bank_code: '044' }
+        }
+      } };
+    }
+  });
+  const db = {
+    async rpc(name, args) {
+      rpcCalls.push({ name, args });
+      return { data: { status: rpcCalls.length === 1 ? 'success_verified' : 'duplicate_event' }, error: null };
+    }
+  };
+  const route = webhookRouteHarness(db);
+  const body = Buffer.from(JSON.stringify({
+    event: 'transfer.success',
+    data: { reference: 'jajigo_wd_duplicate_same_state' }
+  }));
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const digest = crypto.createHmac('sha512', webhookSecret).update(timestamp + '.').update(body).digest('hex');
+  const request = {
+    rawBody: body,
+    headers: { 'paystack-signature': 't=' + timestamp + ',v1=whk_test:' + digest },
+    body: JSON.parse(body.toString())
+  };
+  try {
+    const first = webhookResponse();
+    await route(request, first);
+    const replay = webhookResponse();
+    await route(request, replay);
+
+    assert.equal(first.code, 200);
+    assert.equal(replay.code, 200);
+    assert.equal(rpcCalls.length, 2);
+    assert.equal(rpcCalls[0].name, 'record_paystack_withdrawal_event');
+    assert.equal(rpcCalls[1].name, 'record_paystack_withdrawal_event');
+    assert.equal(rpcCalls[0].args.p_event_key, rpcCalls[1].args.p_event_key);
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    if (previousWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    else process.env.PAYSTACK_WEBHOOK_SECRET = previousWebhookSecret;
+    global.fetch = previousFetch;
+  }
+});
+
 function statusFor(callNumber) {
   return callNumber === 1 ? 'non_final' : 'success_verified';
 }
