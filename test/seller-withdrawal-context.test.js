@@ -68,9 +68,9 @@ function response() {
 }
 
 const shops = [
-  { id: 'shop-a', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-01' },
-  { id: 'shop-b', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-02' },
-  { id: 'other-shop', owner_id: 'owner-2', marketplace: 'shopping', created_at: '2026-01-03' }
+  { id: '10000000-0000-4000-8000-000000000001', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-01' },
+  { id: '10000000-0000-4000-8000-000000000002', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-02' },
+  { id: '30000000-0000-4000-8000-000000000001', owner_id: 'owner-2', marketplace: 'shopping', created_at: '2026-01-03' }
 ];
 
 test('seller withdrawal requires an explicit business when owner has multiple shops', async () => {
@@ -85,13 +85,13 @@ test('seller withdrawal requires an explicit business when owner has multiple sh
 test('seller withdrawal validates the selected shop but stays paused until transfers are ready', async () => {
   const db = makeDb(shops);
   const route = makeHarness(db).get('POST /api/wallet/seller-withdraw');
-  await assert.rejects(route(request('shop-b'), response()), error => error.status === 503);
+  await assert.rejects(route(request('10000000-0000-4000-8000-000000000002'), response()), error => error.status === 503);
   assert.equal(db.calls.length, 0);
 });
 
 test('seller withdrawal rejects a business belonging to another owner', async () => {
   const db = makeDb(shops);
   const route = makeHarness(db).get('POST /api/wallet/seller-withdraw');
-  await assert.rejects(route(request('other-shop'), response()), error => error.status === 403);
+  await assert.rejects(route(request('30000000-0000-4000-8000-000000000001'), response()), error => error.status === 403);
   assert.equal(db.calls.length, 0);
 });
