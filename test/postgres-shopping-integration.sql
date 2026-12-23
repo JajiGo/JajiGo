@@ -2021,6 +2021,22 @@ begin
 end
 $financial_audit_privileges$;
 
+-- Exercise the actual server-role path, including sequence-backed INSERT and SELECT.
+set role service_role;
+insert into public.financial_audit_log(action,entity,entity_id)
+values ('service_role_test','financial_audit_log','service-role-append-check');
+do $service_role_audit_access$
+begin
+  if not exists (
+    select 1 from public.financial_audit_log
+    where action='service_role_test' and entity_id='service-role-append-check'
+  ) then
+    raise exception 'service_role could not read its appended audit row';
+  end if;
+end
+$service_role_audit_access$;
+reset role;
+
 -- The row-level immutability trigger remains effective for the table owner.
 insert into public.financial_audit_log(action,entity,entity_id)
 values ('fixture_test','financial_audit_log','audit-immutable-check');
