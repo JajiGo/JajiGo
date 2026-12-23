@@ -34,6 +34,7 @@ test('commission clear RPC locks outstanding records and writes financial audit 
   assert.match(migration, /update public\.commission_records cr[\s\S]*?returning cr\.id, cr\.commission_kobo/);
   assert.match(migration, /insert into public\.financial_audit_log\(action, entity, entity_id, details\)/);
   assert.match(migration, /'provider_commission_received'/);
+  assert.match(migration, /p\.role::text = 'admin' and coalesce\(p\.is_active, false\)/);
   assert.match(migration, /'payment_reference', reference/);
   assert.match(migration, /'record_ids', record_ids/);
   assert.match(migration, /'total_kobo', total_kobo/);
