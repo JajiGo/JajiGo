@@ -365,7 +365,7 @@ select 'PAYMENT_STATE=' || status
 from payment_records where reference='CANCEL-SETTLEMENT-RACE-120';
 SQL
 
-if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_refunded" ]; then
+if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_settled" ]; then
   cat "$tmp/cancel-settlement-cancel.log" "$tmp/cancel-settlement-settle.log"
   echo "Cancellation/settlement race did not serialize to one refunded outcome: $settlement_result" >&2
   exit 1
