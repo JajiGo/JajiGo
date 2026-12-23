@@ -123,9 +123,13 @@ app.get('/api/me', requireAuth, wrap(async (req, res) => {
 
 // Register a Shopping seller OR a Services provider (separate records, separate approval)
 const businessSchema = require('./business-schema');
+const { isActiveBusinessCategory } = require('./business-category');
 app.post('/api/businesses/register', requireAuth, wrap(async (req, res) => {
   const b = validate(businessSchema, req.body);
   if (req.user.role === 'admin') return res.status(403).json({ error: 'Admin accounts cannot register a business' });
+  if (b.business_type_id && !(await isActiveBusinessCategory(db, b.marketplace, b.business_type_id))) {
+    return res.status(400).json({ error: 'Choose an active category for the selected marketplace' });
+  }
   const { data, error } = await db.from('businesses')
     .insert({ ...b, owner_id: req.user.id, verification: 'pending' }).select('id, marketplace, name, verification').single();
   if (error) return res.status(error.code === '23505' ? 409 : 500).json({ error: error.code === '23505' ? 'A business with this owner and marketplace already exists. The multi-business database migration must be applied before adding another business of the same type.' : 'Could not register business' });
