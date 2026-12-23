@@ -365,6 +365,34 @@ begin
 end $$;
 
 
+-- A paid order without an active commission record has unknown collection
+-- ownership and seller liability; cancellation must fail closed.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000005',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+
+do $missing_commission_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000005',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','missing commission test'
+    );
+    raise exception 'expected missing commission reversal failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%no active commission record%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000005') <> 'accepted' then
+    raise exception 'missing commission failure did not roll back order status';
+  end if;
+  if exists (select 1 from customer_refunds where order_id='60000000-0000-0000-0000-000000000005') then
+    raise exception 'missing commission case created an unsupported customer refund';
+  end if;
+end
+$missing_commission_refund_guard$;
+
 -- Settled JajiGo earnings must not be refunded without a verified seller clawback.
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000003',
