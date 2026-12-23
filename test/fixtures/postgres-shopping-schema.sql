@@ -34,6 +34,7 @@ create table public.businesses (
   marketplace public.marketplace not null,
   name text not null,
   verification public.verify_status not null default 'approved',
+  morning_max_orders integer,
   constraint one_business_per_owner unique (owner_id),
   constraint businesses_owner_id_marketplace_key unique (owner_id, marketplace)
 );
