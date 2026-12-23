@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const payments = require('../payments');
 
-function makeDb(tables, calls = []) {
+function makeDb(tables, calls = [], errors = {}) {
   return {
     from(table) {
       const filters = [];
@@ -20,13 +20,13 @@ function makeDb(tables, calls = []) {
         maybeSingle() {
           return Promise.resolve({ data: (tables[table] || []).filter(row =>
             filters.every(([key, value]) => row[key] === value)
-          )[0] || null, error: null });
+          )[0] || null, error: errors[table] || null });
         },
         then(resolve, reject) {
           const data = (tables[table] || []).filter(row =>
             filters.every(([key, value]) => row[key] === value)
           ).slice(0, max);
-          return Promise.resolve({ data, error: null }).then(resolve, reject);
+          return Promise.resolve({ data, error: errors[table] || null }).then(resolve, reject);
         }
       };
       return query;
@@ -107,6 +107,13 @@ test('shop wallet reads only the selected business wallet', async () => {
   assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'owner_id' && value === 'owner-1'));
   assert.ok(calls.some(([table, column, value]) => table === 'commission_records' && column === 'business_id' && value === '10000000-0000-4000-8000-000000000001'));
   assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === '10000000-0000-4000-8000-000000000002'));
+});
+
+test('shop wallet fails closed when its wallet query errors', async () => {
+  const dbError = new Error('wallet query unavailable');
+  const db = makeDb({ businesses }, [], { wallet_accounts: dbError });
+  const route = harness(db).get('GET /api/wallet');
+  await assert.rejects(route(request('10000000-0000-4000-8000-000000000001'), response()), error => error === dbError);
 });
 
 test('shop wallet rejects a business owned by someone else', async () => {
