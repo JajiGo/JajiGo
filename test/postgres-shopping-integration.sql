@@ -68,6 +68,7 @@ $first_migration_paid_guard$;
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261215_restrict_trigger_function_execution.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
+\i migrations/20261223120000_morning_rush_checkout_cap.sql
 \i migrations/20261216_atomic_shopping_checkout_credit.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
@@ -137,8 +138,8 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
-
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
+\i migrations/20261222_classify_paystack_withdrawal_returns.sql
 
 do $unpolicyed_table_acl$
 declare t text;
@@ -363,6 +364,34 @@ begin
   end if;
 end $$;
 
+
+-- A paid order without an active commission record has unknown collection
+-- ownership and seller liability; cancellation must fail closed.
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000005',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+
+do $missing_commission_refund_guard$
+begin
+  begin
+    perform public.cancel_shopping_order_atomic(
+      '60000000-0000-0000-0000-000000000005',null,
+      '20000000-0000-0000-0000-000000000002','accepted','cancelled','missing commission test'
+    );
+    raise exception 'expected missing commission reversal failure';
+  exception when others then
+    if sqlerrm not like 'REFUND_REVERSAL_FAILED:%no active commission record%' then raise; end if;
+  end;
+  if (select status from orders where id='60000000-0000-0000-0000-000000000005') <> 'accepted' then
+    raise exception 'missing commission failure did not roll back order status';
+  end if;
+  if exists (select 1 from customer_refunds where order_id='60000000-0000-0000-0000-000000000005') then
+    raise exception 'missing commission case created an unsupported customer refund';
+  end if;
+end
+$missing_commission_refund_guard$;
 
 -- Settled JajiGo earnings must not be refunded without a verified seller clawback.
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
@@ -708,6 +737,30 @@ insert into withdrawal_requests(
 -- Paystack withdrawal state machine: exact matching, idempotency, and one-time release.
 \i migrations/20261217_paystack_withdrawal_state_machine.sql
 
+\i migrations/20261223160000_harden_paystack_withdrawal_events.sql
+
+do $paystack_event_table_acl$
+begin
+  if not (select relrowsecurity from pg_class
+          where oid='public.paystack_withdrawal_events'::regclass) then
+    raise exception 'Paystack withdrawal events must have RLS enabled';
+  end if;
+  if has_table_privilege('anon','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('anon','public.paystack_withdrawal_events','INSERT')
+     or has_table_privilege('authenticated','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('authenticated','public.paystack_withdrawal_events','INSERT')
+     or has_table_privilege('service_role','public.paystack_withdrawal_events','SELECT')
+     or has_table_privilege('service_role','public.paystack_withdrawal_events','INSERT') then
+    raise exception 'Paystack event table must not be directly accessible by API roles';
+  end if;
+  if not has_function_privilege('service_role',
+    'public.record_paystack_withdrawal_event(text,text,text,text,bigint,text,text,text,text,text,text)','EXECUTE') then
+    raise exception 'trusted event RPC must remain executable by service_role';
+  end if;
+end
+$paystack_event_table_acl$;
+
+
 do $legacy_paid_transfer_evidence$
 begin
   if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000002') <> 'paid' then
@@ -766,7 +819,6 @@ begin
 end
 $legacy_paid_transfer_reconcile$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
-\i migrations/20261220_available_wallet_reconciliation_report.sql
 
 do $internal_settlement_privileges$
 begin
@@ -902,7 +954,7 @@ begin
     repeat('a',64),'transfer.success','jajigo_wd_success_000001','success',
     25000,'NGN','RCP_test_success','0123456789','044','TRF_test_success',null
   );
-  if result->>'status' <> 'duplicate_event' then raise exception 'duplicate event was not ignored: %',result; end if;
+  if result->>'status' <> 'success_verified' or coalesce((result->>'duplicate')::boolean,false) is not true then raise exception 'duplicate success event did not preserve its terminal outcome: %',result; end if;
   if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000001') <> 'paid' then
     raise exception 'verified success did not mark withdrawal paid';
   end if;
@@ -917,6 +969,57 @@ begin
   end if;
 end
 $success_event$;
+
+-- A repeated non-final verification must remain retryable, and a later
+-- verified success with a new state fingerprint must still be processed.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000010',
+  '50000000-0000-0000-0000-000000000004',
+  10000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $retry_non_final_event$
+declare
+  result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000010',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_retry_nonfinal_004','RCP_test_retry',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('8',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' then raise exception 'initial pending webhook was not retryable: %',result; end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('8',64),'transfer.success','jajigo_wd_retry_nonfinal_004','pending',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' or coalesce((result->>'duplicate')::boolean,false) is not true then
+    raise exception 'duplicate pending webhook was incorrectly acknowledged: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('9',64),'transfer.success','jajigo_wd_retry_nonfinal_004','success',
+    10000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'later verified success was suppressed after pending replay: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000010') <> 'paid' then
+    raise exception 'later verified success did not mark the withdrawal paid';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 65000 then
+    raise exception 'non-final webhook replay changed available wallet funds';
+  end if;
+end
+$retry_non_final_event$;
 
 -- A verified failure returns a reservation once, even if another final event arrives.
 insert into withdrawal_requests(
@@ -1157,6 +1260,51 @@ begin
   end if;
 end
 $otp_monotonic$;
+ 
+-- A repeated signed webhook can produce a new verified-state fingerprint when
+-- Paystack's verification API moves from pending to success.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000009',
+  '50000000-0000-0000-0000-000000000004',
+  1000,'Test Bank','044','0123456789','Test Account'
+);
+do $verified_state_fingerprint$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000009',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_retry_000009','RCP_test_retry',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('6',64),'transfer.success','jajigo_wd_retry_000009','pending',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'non_final' then
+    raise exception 'first pending verification was not recorded as non-final: %',result;
+  end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'new verified-state fingerprint did not apply later success: %',result;
+  end if;
+  result := public.record_paystack_withdrawal_event(
+    repeat('7',64),'transfer.success','jajigo_wd_retry_000009','success',
+    1000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' or coalesce((result->>'duplicate')::boolean,false) is not true then
+    raise exception 'duplicate terminal verified-state fingerprint did not preserve its verified outcome: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'paid' then
+    raise exception 'verified-state fingerprint did not settle the withdrawal';
+  end if;
+end
+$verified_state_fingerprint$;
+
 
 -- A manual rejection of a transfer that was never prepared refunds once and records the release.
 insert into withdrawal_requests(
@@ -1526,6 +1674,7 @@ begin
     'public.profile_welcome()',
     'public.record_service_commission()',
     'public.release_order_earnings()',
+    'public.orders_cancel_money()',
     'public.sync_id_on_file()'
   ] loop
     if has_function_privilege('anon',fn,'EXECUTE')
@@ -1579,6 +1728,36 @@ insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Order cancelled and refunded to the customer'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-50,null);
+-- Verified Paystack failure/reversal returns are available-balance movements,
+-- not ambiguous adjustments. Keep unrelated legacy adjustments flagged.
+insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',100,'Paystack withdrawal failed; reserved funds returned'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',200,'Paystack withdrawal reversed; reserved funds returned');
+update wallet_accounts set available_kobo=5300
+where id='50000000-0000-0000-0000-0000000000a2';
+
+do $verified_return_classification_fixture$
+declare
+  definition text;
+  failed_rows bigint;
+  reversed_rows bigint;
+begin
+  definition := lower(pg_get_functiondef('public.get_available_wallet_reconciliation(uuid)'::regprocedure));
+  if position('paystack withdrawal failed' in definition) = 0
+     or position('paystack withdrawal reversed' in definition) = 0 then
+    raise exception 'follow-up available-wallet report migration was not installed';
+  end if;
+  select count(*) into failed_rows from wallet_transactions
+  where wallet_id='50000000-0000-0000-0000-0000000000a2'
+    and note ilike '%Paystack withdrawal failed%';
+  select count(*) into reversed_rows from wallet_transactions
+  where wallet_id='50000000-0000-0000-0000-0000000000a2'
+    and note ilike '%Paystack withdrawal reversed%';
+  if failed_rows <> 1 or reversed_rows <> 1 then
+    raise exception 'test ledger return fixtures missing: failed %, reversed %',failed_rows,reversed_rows;
+  end if;
+end
+$verified_return_classification_fixture$;
 
 do $available_wallet_reconciliation$
 declare
@@ -1594,8 +1773,8 @@ begin
   select * into found
   from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
   where wallet_id='50000000-0000-0000-0000-0000000000a2';
-  if found.actual_available_kobo <> 5000
-     or found.ledger_available_kobo <> 5000
+  if found.actual_available_kobo <> 5300
+     or found.ledger_available_kobo <> 5300
      or found.variance_kobo <> 0
      or found.unclassified_ledger_rows <> 2
      or found.issue <> 'unclassified_ledger_rows' then
@@ -1615,9 +1794,191 @@ begin
     raise exception 'available reconciliation function privileges are incorrect';
   end if;
 
-  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a2') <> 5000 then
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a2') <> 5300 then
     raise exception 'read-only available reconciliation modified wallet balance';
   end if;
 end
 $available_wallet_reconciliation$;
 
+
+-- Atomic provider schedule persistence uses the exact business authorized by the API.
+\i migrations/20261223140000_atomic_provider_schedule.sql
+
+do $provider_schedule_rpc$
+declare
+  availability_count integer;
+  day_off_count integer;
+begin
+  perform public.save_provider_schedule(
+    '20000000-0000-0000-0000-0000000000a2',
+    '[{"weekday":1,"start_time":"08:00","end_time":"17:00"},{"weekday":3,"start_time":"09:00","end_time":"18:00"}]'::jsonb,
+    array['2030-01-01'::date,'2030-01-02'::date]
+  );
+  select count(*) into availability_count from public.provider_availability
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  select count(*) into day_off_count from public.provider_days_off
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  if availability_count <> 2 or day_off_count <> 2 then
+    raise exception 'provider schedule RPC failed initial replacement';
+  end if;
+
+  perform public.save_provider_schedule(
+    '20000000-0000-0000-0000-0000000000a2',
+    '[{"weekday":5,"start_time":"10:00","end_time":"16:00"}]'::jsonb,
+    array['2030-02-01'::date]
+  );
+  select count(*) into availability_count from public.provider_availability
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  select count(*) into day_off_count from public.provider_days_off
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  if availability_count <> 1 or day_off_count <> 1
+     or not exists (select 1 from public.provider_availability
+                    where business_id='20000000-0000-0000-0000-0000000000a2'
+                      and weekday=5 and start_time='10:00' and end_time='16:00')
+     or not exists (select 1 from public.provider_days_off
+                    where business_id='20000000-0000-0000-0000-0000000000a2'
+                      and day='2030-02-01') then
+    raise exception 'provider schedule RPC failed replacement semantics';
+  end if;
+
+  if has_function_privilege('anon','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE')
+     or has_function_privilege('authenticated','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE')
+     or not has_function_privilege('service_role','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE') then
+    raise exception 'provider schedule RPC privileges are incorrect';
+  end if;
+end
+$provider_schedule_rpc$;
+
+
+
+-- Provider-collected commission clearing requires receipt evidence and writes
+-- the settlement audit row in the same transaction as the commission updates.
+\i migrations/20261223190000_atomic_provider_commission_clear.sql
+
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000151')
+on conflict do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000151',
+  '10000000-0000-0000-0000-000000000151','shopping','Commission Receipt Test Shop');
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo)
+values
+ ('40000000-0000-0000-0000-000000000151',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000151','delivered','pickup',12000,12000),
+ ('40000000-0000-0000-0000-000000000152',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000151','delivered','pickup',8000,8000);
+insert into commission_records(
+ id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+) values
+ ('60000000-0000-0000-0000-000000000151',
+  '40000000-0000-0000-0000-000000000151',
+  '20000000-0000-0000-0000-000000000151',12000,10,1200,10800,'provider_collects',false,false),
+ ('60000000-0000-0000-0000-000000000152',
+  '40000000-0000-0000-0000-000000000152',
+  '20000000-0000-0000-0000-000000000151',8000,10,800,7200,'provider_collects',false,false);
+
+do $provider_commission_receipt$
+declare result jsonb;
+begin
+  update profiles set is_active=false
+  where id='10000000-0000-0000-0000-000000000099';
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      'BANK-RECEIPT-INACTIVE'
+    );
+    raise exception 'inactive admin was allowed to clear commission';
+  exception when others then
+    if sqlerrm <> 'commission_clear_forbidden' then raise; end if;
+  end;
+  update profiles set is_active=true
+  where id='10000000-0000-0000-0000-000000000099';
+
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      ' '
+    );
+    raise exception 'empty commission receipt reference was accepted';
+  exception when others then
+    if sqlerrm <> 'commission_payment_reference_required' then raise; end if;
+  end;
+
+  result := public.clear_provider_commissions_atomic(
+    '20000000-0000-0000-0000-000000000151',
+    '10000000-0000-0000-0000-000000000099',
+    'BANK-RECEIPT-151'
+  );
+  if result->>'status' <> 'cleared'
+     or (result->>'record_count')::integer <> 2
+     or (result->>'total_kobo')::bigint <> 2000
+     or result->>'payment_reference' <> 'BANK-RECEIPT-151' then
+    raise exception 'commission clear did not return the audited total: %',result;
+  end if;
+
+  if (select count(*) from commission_records
+      where business_id='20000000-0000-0000-0000-000000000151'
+        and settled and not voided) <> 2 then
+    raise exception 'commission clear did not settle exactly the outstanding records';
+  end if;
+
+  if (select count(*) from financial_audit_log
+      where action='provider_commission_received'
+        and entity='businesses'
+        and entity_id='20000000-0000-0000-0000-000000000151'
+        and details->>'payment_reference'='BANK-RECEIPT-151'
+        and (details->>'total_kobo')::bigint=2000
+        and (details->>'record_count')::integer=2) <> 1 then
+    raise exception 'commission clear did not create exactly one matching financial audit record';
+  end if;
+
+  result := public.clear_provider_commissions_atomic(
+    '20000000-0000-0000-0000-000000000151',
+    '10000000-0000-0000-0000-000000000099',
+    'BANK-RECEIPT-151'
+  );
+  if result->>'status' <> 'nothing_owed' then
+    raise exception 'repeat commission clear did not remain idempotent: %',result;
+  end if;
+
+  if has_function_privilege('anon','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE')
+     or not has_function_privilege('service_role','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE') then
+    raise exception 'commission clear RPC privileges are incorrect';
+  end if;
+end
+$provider_commission_receipt$;
+
+do $provider_commission_reference_reuse$
+begin
+  insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo)
+  values ('40000000-0000-0000-0000-000000000153',
+          '10000000-0000-0000-0000-000000000001',
+          '20000000-0000-0000-0000-000000000151','delivered','pickup',5000,5000);
+  insert into commission_records(
+    id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+  ) values (
+    '60000000-0000-0000-0000-000000000153',
+    '40000000-0000-0000-0000-000000000153',
+    '20000000-0000-0000-0000-000000000151',5000,10,500,4500,'provider_collects',false,false
+  );
+
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      'BANK-RECEIPT-151'
+    );
+    raise exception 'reused receipt reference was accepted';
+  exception when unique_violation then
+    null;
+  end;
+
+  if (select settled from commission_records where id='60000000-0000-0000-0000-000000000153') then
+    raise exception 'receipt reference collision did not roll back commission settlement';
+  end if;
+end
+$provider_commission_reference_reuse$;

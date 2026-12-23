@@ -66,36 +66,59 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   // ---------- CUSTOMER BOOKINGS ----------
-  async function checkSlot(businessId, iso) {
+  async function checkSlot(businessId, iso, durationMinutes) {
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 1440) {
+      throw fail(400, 'This service is not bookable yet. The provider must set an appointment duration first.');
+    }
     const t = new Date(iso).getTime();
     if (!(t >= Date.now() + 30 * 60000)) throw fail(400, 'Please choose a time at least 30 minutes from now.');
     if (t > Date.now() + 60 * 86400000) throw fail(400, 'Bookings can be made up to 60 days ahead.');
+    const end = new Date(t + durationMinutes * 60000);
     const l = lagos(iso);
+    const endLocal = lagos(end.toISOString());
     const { data: off } = await db.from('provider_days_off').select('id').eq('business_id', businessId).eq('day', l.day).maybeSingle();
     if (off) throw fail(400, 'The provider is off on that day. Please choose another day.');
+    // Friendly pre-check for existing appointments. PostgreSQL's exclusion
+    // constraint remains the authority for simultaneous booking races.
+    const { data: busy, error: busyError } = await db.from('service_bookings')
+      .select('scheduled_at, duration_minutes_snapshot')
+      .eq('business_id', businessId)
+      .in('status', ['requested', 'quoted', 'accepted', 'provider_on_the_way', 'in_progress', 'scheduled'])
+      .gte('scheduled_at', new Date(t - 24 * 60 * 60000).toISOString())
+      .lt('scheduled_at', end.toISOString());
+    if (busyError) throw fail(503, 'Could not verify provider availability. Please try again.');
+    if ((busy || []).some((booking) => {
+      const bookedStart = new Date(booking.scheduled_at).getTime();
+      const bookedEnd = bookedStart + Number(booking.duration_minutes_snapshot) * 60000;
+      return bookedStart < end.getTime() && bookedEnd > t;
+    })) throw fail(409, 'That time overlaps another appointment. Please choose another time.');
     const { data: hrs } = await db.from('provider_availability').select('weekday, start_time, end_time').eq('business_id', businessId);
     if (hrs && hrs.length) {
       const h = hrs.find((x) => x.weekday === l.weekday);
-      if (!h || l.time < h.start_time.slice(0, 5) || l.time >= h.end_time.slice(0, 5)) throw fail(400, 'That time is outside the provider\'s working hours.');
+      if (!h || endLocal.day !== l.day || l.time < h.start_time.slice(0, 5) || endLocal.time > h.end_time.slice(0, 5)) throw fail(400, 'The full appointment must fit within the provider\'s working hours.');
     }
   }
 
   app.post('/api/services/bookings', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ service_id: z.string().uuid(), scheduled_at: z.string().datetime().optional(), at_customer_location: z.boolean(),
       location_text: z.string().trim().max(300).optional(), problem_description: z.string().trim().max(1000).optional() }), req.body);
-    const { data: s } = await db.from('service_listings').select('id, title, quote_required, is_active, business_id, businesses(id, owner_id, verification, marketplace, on_site_service, id_verified)').eq('id', b.service_id).maybeSingle();
+    const { data: s } = await db.from('service_listings').select('id, title, quote_required, is_active, business_id, duration_minutes, businesses(id, owner_id, verification, marketplace, on_site_service, id_verified)').eq('id', b.service_id).maybeSingle();
     if (!s || !s.is_active || !s.businesses || s.businesses.marketplace !== 'services' || s.businesses.verification !== 'approved') throw fail(404, 'Service not available');
     if (s.businesses.owner_id === req.user.id) throw fail(403, 'You cannot book your own service');
     if (b.at_customer_location && !s.businesses.on_site_service) throw fail(400, 'This provider does not come to the customer. Choose "at the provider".');
     if (b.at_customer_location && !s.businesses.id_verified && (await natIdRequired())) throw fail(400, 'This provider has not added an ID number yet, so home visits are not available. Choose "at the provider".');
     if (b.at_customer_location && !b.location_text) throw fail(400, 'Please tell the provider where to come (area and street).');
+    if (!Number.isInteger(s.duration_minutes) || s.duration_minutes < 5 || s.duration_minutes > 1440) {
+      throw fail(400, 'This service is not bookable yet. The provider must set an appointment duration first.');
+    }
     if (!s.quote_required && !b.scheduled_at) throw fail(400, 'Please choose a date and time.');
-    if (b.scheduled_at) await checkSlot(s.business_id, b.scheduled_at);
+    if (b.scheduled_at) await checkSlot(s.business_id, b.scheduled_at, s.duration_minutes);
     const { data: open } = await db.from('service_bookings').select('id, business_id').eq('customer_id', req.user.id).in('status', OPEN);
     if ((open || []).length >= 10) throw fail(400, 'You have too many open bookings. Please finish or cancel some first.');
     if ((open || []).filter((x) => x.business_id === s.business_id).length >= 3) throw fail(400, 'You already have 3 open bookings with this provider.');
     const { data, error } = await db.from('service_bookings').insert({ customer_id: req.user.id, business_id: s.business_id, service_id: s.id, scheduled_at: b.scheduled_at || null,
       at_customer_location: b.at_customer_location, location_text: b.location_text || null, problem_description: b.problem_description || null }).select('id, status').single();
+    if (error?.code === '23P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
     if (error) throw error;
     await notify(s.businesses.owner_id, s.quote_required ? 'New quote request' : 'New booking request', `${shortName(req.user.full_name)} wants: ${s.title}`, 'booking', '#/provider');
     res.status(201).json({ booking: data });
@@ -116,12 +139,13 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   async function myBooking(id, uid) {
-    const { data } = await db.from('service_bookings').select('id, status, business_id, scheduled_at, proposed_at, quoted_price_kobo, service_listings(title, quote_required), businesses(owner_id)').eq('id', uuid(id)).eq('customer_id', uid).maybeSingle();
+    const { data } = await db.from('service_bookings').select('id, status, business_id, scheduled_at, proposed_at, quoted_price_kobo, service_listings(title, quote_required, duration_minutes), businesses(owner_id)').eq('id', uuid(id)).eq('customer_id', uid).maybeSingle();
     if (!data) throw fail(404, 'Booking not found');
     return data;
   }
   const move = async (id, from, patch) => {
     const { data, error } = await db.from('service_bookings').update(patch).eq('id', id).eq('status', from).select('id').maybeSingle();
+    if (error?.code === '23P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
     if (error) throw fail(400, 'That step is not allowed right now.');
     if (!data) throw fail(409, 'This booking was just updated. Please refresh.');
   };
@@ -139,7 +163,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (x.status !== 'quoted') throw fail(400, 'There is no quote to accept.');
     const when = b.scheduled_at || x.scheduled_at;
     if (!when) throw fail(400, 'Please choose a date and time for the job.');
-    await checkSlot(x.business_id, when);
+    await checkSlot(x.business_id, when, x.service_listings.duration_minutes);
     await move(x.id, 'quoted', { status: 'accepted', scheduled_at: when });
     await notify(x.businesses.owner_id, 'Quote accepted', `${x.service_listings.title}: the customer accepted your price.`, 'booking', '#/provider');
     res.json({ ok: true });
@@ -147,9 +171,9 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/services/bookings/:id/accept-time', requireAuth, limiter, wrap(async (req, res) => {
     const x = await myBooking(req.params.id, req.user.id);
     if (x.status !== 'requested' || !x.proposed_at) throw fail(400, 'There is no new time to accept.');
-    await checkSlot(x.business_id, x.proposed_at);
+    await checkSlot(x.business_id, x.proposed_at, x.service_listings.duration_minutes);
     const needsQuote = x.service_listings.quote_required && x.quoted_price_kobo == null;
-    if (needsQuote) await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null }).eq('id', x.id);
+    if (needsQuote) await move(x.id, 'requested', { scheduled_at: x.proposed_at, proposed_at: null });
     else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null });
     await notify(x.businesses.owner_id, 'New time accepted', `${x.service_listings.title}: the customer agreed to your time.`, 'booking', '#/provider');
     res.json({ ok: true });
@@ -158,6 +182,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   // ---------- PROVIDER DASHBOARD ----------
   async function myBiz(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let q = db.from('businesses').select('id, name, verification, on_site_service, owner_id, marketplace, custom_type, business_type_id, provider_business_types(name)')
       .eq('owner_id', req.user.id).eq('marketplace', 'services');
     if (requestedId) q = q.eq('id', requestedId);
@@ -192,7 +217,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
       reason: z.string().trim().max(300).optional(), price_kobo: z.number().int().min(100).max(1000000000).optional(), scheduled_at: z.string().datetime().optional(),
       final_price_kobo: z.number().int().min(100).max(1000000000).optional(), note: z.string().trim().max(300).optional() }), req.body);
     const biz = await myBiz(req);
-    const { data: x } = await db.from('service_bookings').select('id, status, customer_id, scheduled_at, at_customer_location, quoted_price_kobo, service_listings(title, price_kobo, quote_required)')
+    const { data: x } = await db.from('service_bookings').select('id, status, customer_id, scheduled_at, at_customer_location, quoted_price_kobo, service_listings(title, price_kobo, quote_required, duration_minutes)')
       .eq('id', uuid(req.params.id)).eq('business_id', biz.id).maybeSingle();
     if (!x) throw fail(404, 'Booking not found');
     const title = x.service_listings.title, tell = (t, m) => notify(x.customer_id, t, `${biz.name}: ${title}. ${m || ''}`.trim(), 'booking', `#/booking/${x.id}`);
@@ -213,8 +238,8 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
       case 'propose_time':
         if (x.status !== 'requested') throw fail(400, 'You can only suggest a time on a new request.');
         if (!b.scheduled_at) throw fail(400, 'Choose the time to suggest.');
-        await checkSlot(biz.id, b.scheduled_at);
-        await db.from('service_bookings').update({ proposed_at: b.scheduled_at, provider_note: b.note || null }).eq('id', x.id).eq('status', 'requested');
+        await checkSlot(biz.id, b.scheduled_at, x.service_listings.duration_minutes);
+        await move(x.id, 'requested', { proposed_at: b.scheduled_at, provider_note: b.note || null });
         await tell('The provider suggested another time', 'Open the booking to accept it.'); break;
       case 'cancel':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Only confirmed bookings can be cancelled.');
@@ -277,14 +302,22 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.put('/api/provider/hours', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ days: z.array(z.object({ weekday: z.number().int().min(0).max(6), start: z.string().regex(HHMM), end: z.string().regex(HHMM) })).max(7),
-      days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60) }), req.body);
+      days_off: z.array(z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)).max(60) }), req.body);
     if (new Set(b.days.map((d) => d.weekday)).size !== b.days.length) throw fail(400, 'Each weekday can only appear once.');
     if (b.days.some((d) => d.end <= d.start)) throw fail(400, 'Closing time must be after opening time.');
+    const validDate = (value) => {
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    };
+    if (b.days_off.some((day) => !validDate(day))) throw fail(400, 'Each day off must be a real calendar date.');
     const biz = await myBiz(req);
-    if (b.days.length) await db.from('provider_availability').upsert(b.days.map((d) => ({ business_id: biz.id, weekday: d.weekday, start_time: d.start, end_time: d.end })), { onConflict: 'business_id,weekday' });
-    await db.from('provider_availability').delete().eq('business_id', biz.id).not('weekday', 'in', `(${b.days.length ? b.days.map((d) => d.weekday).join(',') : '9'})`);
-    if (b.days_off.length) await db.from('provider_days_off').upsert(b.days_off.map((day) => ({ business_id: biz.id, day })), { onConflict: 'business_id,day' });
-    await db.from('provider_days_off').delete().eq('business_id', biz.id).not('day', 'in', `(${b.days_off.length ? b.days_off.join(',') : '1900-01-01'})`);
+    const { error } = await db.rpc('save_provider_schedule', {
+      p_business_id: biz.id,
+      p_days: b.days,
+      p_days_off: b.days_off
+    });
+    if (error) throw error;
     res.json({ ok: true });
   }));
 
@@ -340,13 +373,26 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     res.json({ owed: Object.values(by).sort((a, b) => b.owed_kobo - a.owed_kobo) });
   }));
   app.post('/api/admin/commissions/clear', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const b = validate(z.object({ business_id: z.string().uuid() }), req.body);
-    const { data } = await db.from('commission_records').update({ settled: true }).eq('business_id', b.business_id).eq('mode', 'provider_collects').eq('settled', false).eq('voided', false).select('commission_kobo');
-    const total = (data || []).reduce((s, x) => s + x.commission_kobo, 0);
-    if (!data || !data.length) throw fail(404, 'Nothing owed');
-    await log(req.user.id, 'commission_cleared', 'businesses', b.business_id, { records: data.length, total_kobo: total });
-    const { data: biz } = await db.from('businesses').select('owner_id').eq('id', b.business_id).single();
-    await notify(biz.owner_id, 'Commission cleared', `JajiGo received ₦${(total / 100).toLocaleString()}. Thank you!`, 'commission');
-    res.json({ ok: true, total_kobo: total });
+    const b = validate(z.object({
+      business_id: z.string().uuid(),
+      payment_reference: z.string().trim().min(3).max(120),
+    }), req.body);
+    const { data, error } = await db.rpc('clear_provider_commissions_atomic', {
+      p_business_id: b.business_id,
+      p_admin_id: req.user.id,
+      p_payment_reference: b.payment_reference,
+    });
+    if (error) {
+      if (String(error.message || '').includes('commission_payment_reference_required')) {
+        throw fail(400, 'A valid receipt or transfer reference is required');
+      }
+      if (String(error.message || '').includes('commission_clear_forbidden')) throw fail(403, 'Admin access required');
+      throw error;
+    }
+    if (!data || data.status !== 'cleared') throw fail(404, 'Nothing owed');
+    try {
+      await notify(data.owner_id, 'Commission cleared', `JajiGo received ₦${(Number(data.total_kobo) / 100).toLocaleString()}. Reference: ${b.payment_reference}`, 'commission');
+    } catch (e) {}
+    res.json({ ok: true, total_kobo: Number(data.total_kobo), payment_reference: b.payment_reference });
   }));
 };

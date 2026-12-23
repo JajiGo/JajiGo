@@ -1,6 +1,7 @@
 // JajiGo Shopping marketplace API (Step 3)
 const crypto = require('crypto');
 const { z } = require('zod');
+const { businessImagePath, isRealImage } = require('./shopping-image-security');
 
 module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, validate, audit, SUPABASE_URL }) {
   const SHOP_FIELDS = 'id, name, description, address, phone, logo_url, cover_url, opening_hours, offers_delivery, morning_rush_approved, business_type_id, custom_type, provider_business_types(name)';
@@ -16,6 +17,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   // The caller's approved Shopping business (sellers only touch their own)
   async function myShop(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId && !z.string().uuid().safeParse(requestedId).success) throw fail(400, 'Invalid id');
     let q = db.from('businesses').select('*').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) q = q.eq('id', requestedId);
     const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
@@ -146,7 +148,8 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
           message.startsWith('CHECKOUT_UNAVAILABLE:')) {
         throw fail(400, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
       }
-      if (message.startsWith('CHECKOUT_STOCK:') || message.startsWith('CHECKOUT_IN_PROGRESS:')) {
+      if (message.startsWith('CHECKOUT_STOCK:') || message.startsWith('CHECKOUT_IN_PROGRESS:') ||
+          message.startsWith('CHECKOUT_MORNING_LIMIT:')) {
         throw fail(409, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
       }
       throw error;
@@ -273,7 +276,20 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     low_stock_alert: z.number().int().min(0).optional(), is_available: z.boolean().optional(),
     image_urls: z.array(z.string().url()).max(6).optional(),
   });
-  const validImage = (u) => u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/product-images/`);
+  const PRODUCT_BUCKET = 'product-images', COVER_BUCKET = 'covers';
+  async function verifyBusinessImages(urls, bucket, businessId) {
+    for (const url of [...new Set(urls)]) {
+      const path = businessImagePath(url, SUPABASE_URL, bucket, businessId);
+      if (!path) throw fail(400, 'Images must belong to the selected business and be uploaded through JajiGo');
+      const { data, error } = await db.storage.from(bucket).download(path);
+      if (error || !data) throw fail(400, 'Image upload not found. Please upload it again.');
+      const buf = Buffer.from(await data.arrayBuffer());
+      if (buf.length > 6 * 1024 * 1024 || !isRealImage(buf)) {
+        await db.storage.from(bucket).remove([path]);
+        throw fail(400, 'Use a real JPEG, PNG or WebP image under 6 MB');
+      }
+    }
+  }
 
   app.get('/api/seller/products', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
@@ -284,7 +300,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/seller/products', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const { image_urls = [], ...p } = validate(productSchema, req.body);
-    if (!image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
+    await verifyBusinessImages(image_urls, PRODUCT_BUCKET, shop.id);
     const { data, error } = await db.from('products').insert({ ...p, business_id: shop.id }).select('id').single();
     if (error) throw error;
     if (image_urls.length) await db.from('product_images').insert(image_urls.map((image_url, i) => ({ product_id: data.id, image_url, sort_order: i })));
@@ -294,7 +310,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.patch('/api/seller/products/:id', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const { image_urls, ...p } = validate(productSchema.partial(), req.body);
-    if (image_urls && !image_urls.every(validImage)) throw fail(400, 'Images must be uploaded through JajiGo');
+    if (image_urls) await verifyBusinessImages(image_urls, PRODUCT_BUCKET, shop.id);
     const { data } = await db.from('products').update(p).eq('id', req.params.id).eq('business_id', shop.id).select('id').maybeSingle();
     if (!data) throw fail(404, 'Product not found');
     if (image_urls) {
@@ -407,8 +423,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   app.patch('/api/seller/shop/banner', requireAuth, wrap(async (req, res) => {
     const shop = await myShop(req);
     const b = validate(z.object({ cover_url: z.string().url().nullable() }), req.body);
-    const allowed = b.cover_url === null || b.cover_url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/covers/${req.user.id}/`);
-    if (!allowed) throw fail(400, 'Please upload the banner through JajiGo first.');
+    if (b.cover_url !== null) await verifyBusinessImages([b.cover_url], COVER_BUCKET, shop.id);
     const { error } = await db.from('businesses').update({ cover_url: b.cover_url }).eq('id', shop.id).eq('owner_id', req.user.id);
     if (error) throw error;
     res.json({ ok: true, cover_url: b.cover_url });
@@ -512,7 +527,8 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ bucket: z.enum(['logos', 'covers', 'product-images', 'portfolio', 'documents']), filename: z.string().min(1).max(100) }), req.body);
     const ext = (b.filename.split('.').pop() || '').toLowerCase();
     if (!['jpg', 'jpeg', 'png', 'webp', 'pdf'].includes(ext) || (ext === 'pdf' && b.bucket !== 'documents')) throw fail(400, 'Unsupported file type');
-    const path = `${req.user.id}/${crypto.randomUUID()}.${ext}`;
+    const shop = ['product-images', 'covers'].includes(b.bucket) ? await myShop(req) : null;
+    const path = `${shop ? shop.id : req.user.id}/${crypto.randomUUID()}.${ext}`;
     const { data, error } = await db.storage.from(b.bucket).createSignedUploadUrl(path);
     if (error) throw error;
     res.json({ signed_url: data.signedUrl, token: data.token, path, public_url: `${SUPABASE_URL}/storage/v1/object/public/${b.bucket}/${path}` });

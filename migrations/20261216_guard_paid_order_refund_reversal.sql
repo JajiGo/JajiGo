@@ -31,6 +31,15 @@ begin
       where order_id = new.id and not voided
       for update;
 
+      -- A paid order without its commission/payment ownership record cannot
+      -- prove who collected the funds or what seller balance must be reversed.
+      -- Never mint a customer wallet refund from an incomplete financial record.
+      if not found then
+        raise exception using
+          message = 'REFUND_REVERSAL_FAILED: paid order has no active commission record; financial reconciliation is required',
+          errcode = 'P0001';
+      end if;
+
       if found then
         pid := cr.payment_id;
 
@@ -81,8 +90,11 @@ begin
         new.customer_id, new.total_kobo, new.id, pid,
         'order_cancelled', coalesce(new.cancel_reason, 'Order cancelled')
       );
+      -- Also close initialized attempts. A provider verification may still
+      -- arrive after cancellation has credited the customer's internal wallet;
+      -- leaving the attempt initialized would let late settlement credit again.
       update payment_records set status = 'refunded'
-      where order_id = new.id and status = 'success';
+      where order_id = new.id and status in ('initialized', 'success');
       update orders set payment_status = 'refunded' where id = new.id;
       insert into financial_audit_log (action, entity, entity_id, details)
       values (

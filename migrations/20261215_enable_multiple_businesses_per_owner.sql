@@ -26,6 +26,7 @@ create or replace function public.request_seller_withdrawal_for_business(
   p_business_id uuid,
   p_amount bigint,
   p_bank_name text,
+  p_bank_code text,
   p_acct text,
   p_acct_name text
 ) returns uuid
@@ -77,7 +78,7 @@ begin
 
   insert into withdrawal_requests
     (wallet_id, amount_kobo, bank_name, bank_code, account_number, account_name)
-  values (w, p_amount, p_bank_name, null, p_acct, p_acct_name)
+  values (w, p_amount, p_bank_name, p_bank_code, p_acct, p_acct_name)
   returning id into wid;
 
   insert into wallet_transactions (wallet_id, kind, amount_kobo, note)
@@ -174,9 +175,9 @@ revoke all on function public.decide_withdrawal(uuid, uuid, text, text)
   from public, anon, authenticated;
 grant execute on function public.decide_withdrawal(uuid, uuid, text, text)
   to service_role;
-revoke all on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text)
+revoke all on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text, text)
   from public, anon, authenticated;
-grant execute on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text)
+grant execute on function public.request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text, text)
   to service_role;
 
 

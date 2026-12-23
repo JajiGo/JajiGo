@@ -154,3 +154,139 @@ test('partially refunded payments are reported accurately without re-settlement'
     global.fetch = previousFetch;
   }
 });
+
+
+test('fee-on-top surplus without requested_amount never becomes customer wallet credit', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousFetch = global.fetch;
+  process.env.PAYSTACK_SECRET_KEY = 'test_paystack_secret';
+  const auditRows = [];
+  const rpcCalls = [];
+  const routes = new Map();
+  global.fetch = async () => ({
+    ok: true,
+    async json() {
+      return { status: true, data: {
+        reference: 'JG_fee_surplus_test', status: 'success',
+        amount: 102000, currency: 'NGN', channel: 'card'
+      } };
+    }
+  });
+  const db = {
+    from(table) {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        insert(values) { auditRows.push({ table, values }); return query; },
+        maybeSingle() {
+          return Promise.resolve({ data: {
+            reference: 'JG_fee_surplus_test', status: 'initialized',
+            order_id: 'order-fee', amount_kobo: 100000
+          }, error: null });
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: null, error: null }).then(resolve, reject);
+        }
+      };
+      return query;
+    },
+    async rpc(name, args) {
+      rpcCalls.push({ name, args });
+      return { data: { status: 'settled' }, error: null };
+    }
+  };
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers.at(-1)); },
+    post() {}, patch() {}, put() {}
+  };
+  try {
+    payments({
+      app, db,
+      requireAuth: (_req, _res, next) => next(),
+      requireRole: () => (_req, _res, next) => next(),
+      wrap: fn => fn,
+      validate: (schema, data) => schema.parse(data)
+    });
+    const route = routes.get('GET /api/payments/verify/:reference');
+    const res = {
+      body: null, statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; return this; }
+    };
+    await route({ params: { reference: 'JG_fee_surplus_test' }, user: { id: 'customer-fee' } }, res);
+    assert.equal(res.body.status, 'success');
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, 'settle_payment');
+    assert.equal(rpcCalls[0].args.p_amount, 100000);
+    assert.ok(auditRows.some(row => row.values.action === 'payment_surplus_without_requested_amount'));
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
+  }
+});
+
+test('malformed verified payment amount is audited and never reaches settlement', async () => {
+  const previousSecret = process.env.PAYSTACK_SECRET_KEY;
+  const previousFetch = global.fetch;
+  process.env.PAYSTACK_SECRET_KEY = 'test_paystack_secret';
+  const auditRows = [];
+  const rpcCalls = [];
+  const routes = new Map();
+  global.fetch = async () => ({
+    ok: true,
+    async json() {
+      return { status: true, data: {
+        reference: 'JG_bad_amount_test', status: 'success',
+        amount: 'not-an-integer', requested_amount: 100000, currency: 'NGN'
+      } };
+    }
+  });
+  const db = {
+    from(table) {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        insert(values) { auditRows.push({ table, values }); return query; },
+        maybeSingle() {
+          return Promise.resolve({ data: {
+            reference: 'JG_bad_amount_test', status: 'initialized',
+            order_id: 'order-bad', amount_kobo: 100000
+          }, error: null });
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: null, error: null }).then(resolve, reject);
+        }
+      };
+      return query;
+    },
+    async rpc(name, args) { rpcCalls.push({ name, args }); return { data: null, error: null }; }
+  };
+  const app = {
+    get(path, ...handlers) { routes.set('GET ' + path, handlers.at(-1)); },
+    post() {}, patch() {}, put() {}
+  };
+  try {
+    payments({
+      app, db,
+      requireAuth: (_req, _res, next) => next(),
+      requireRole: () => (_req, _res, next) => next(),
+      wrap: fn => fn,
+      validate: (schema, data) => schema.parse(data)
+    });
+    const route = routes.get('GET /api/payments/verify/:reference');
+    const res = {
+      body: null, statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; return this; }
+    };
+    await route({ params: { reference: 'JG_bad_amount_test' }, user: { id: 'customer-bad' } }, res);
+    assert.equal(res.body.status, 'amount_invalid_review');
+    assert.equal(rpcCalls.length, 0);
+    assert.ok(auditRows.some(row => row.values.action === 'payment_invalid_verified_amount'));
+  } finally {
+    if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previousSecret;
+    global.fetch = previousFetch;
+  }
+});

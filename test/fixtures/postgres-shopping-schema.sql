@@ -19,7 +19,7 @@ do $$ begin create type public.order_status as enum ('pending','accepted','prepa
 do $type$ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $type$;
 do $type$ begin create type public.pay_status as enum ('initialized','success','failed','refunded','partially_refunded'); exception when duplicate_object then null; end $type$;
 
-create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer');
+create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer', is_active boolean not null default true);
 
 -- Minimal self-role helper so the production ACL migration can be exercised
 -- in this isolated fixture. The integration test checks its grants, not auth.
@@ -34,8 +34,23 @@ create table public.businesses (
   marketplace public.marketplace not null,
   name text not null,
   verification public.verify_status not null default 'approved',
+  morning_max_orders integer,
   constraint one_business_per_owner unique (owner_id),
   constraint businesses_owner_id_marketplace_key unique (owner_id, marketplace)
+);
+create table public.provider_availability (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  weekday integer not null check (weekday between 0 and 6),
+  start_time time not null,
+  end_time time not null,
+  unique (business_id, weekday)
+);
+create table public.provider_days_off (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id),
+  day date not null,
+  unique (business_id, day)
 );
 create table public.products (
   id uuid primary key default gen_random_uuid(),

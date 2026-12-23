@@ -37,7 +37,7 @@ test('webhook events are idempotent and unknown/non-final statuses do not releas
   assert.ok(migration.includes('revoke all on table public.paystack_withdrawal_events from public,anon,authenticated,service_role'));
   assert.match(migration, /event_key text primary key/);
   assert.match(migration, /on conflict\(event_key\) do nothing/);
-  assert.match(migration, /return jsonb_build_object\('status','duplicate_event'\)/);
+  assert.match(migration, /select outcome into existing_outcome[\s\S]*?coalesce\(existing_outcome, 'duplicate_event'\)/);
   assert.match(migration, /'pending','otp','received'/);
   assert.match(migration, /'unknown_status'/);
 });

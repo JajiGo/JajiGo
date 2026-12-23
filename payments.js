@@ -39,17 +39,36 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }
   let transferBanksCache = null;
   let transferBanksCachedAt = 0;
+  let transferBanksPromise = null;
   async function listTransferBanks() {
     if (transferBanksCache && Date.now() - transferBanksCachedAt < 15 * 60 * 1000) {
       return transferBanksCache;
     }
-    const data = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=100');
-    transferBanksCache = (Array.isArray(data) ? data : [])
+    if (transferBanksPromise) return transferBanksPromise;
+    transferBanksPromise = (async () => {
+    const perPage = 100;
+    const allBanks = [];
+    // Paystack's bank catalogue is paginated. Read until a short page so
+    // banks beyond the first 100 are available to account verification.
+    for (let page = 1; page <= 20; page++) {
+      const rows = await paystack('/bank?country=nigeria&currency=NGN&type=nuban&perPage=' + perPage + '&page=' + page);
+      const batch = Array.isArray(rows) ? rows : [];
+      allBanks.push(...batch);
+      if (batch.length < perPage) break;
+      if (page === 20) throw fail(502, 'Paystack bank catalogue exceeded the supported pagination limit.');
+    }
+    transferBanksCache = Array.from(new Map(allBanks
       .filter(bank => bank && bank.code && bank.name && bank.type === 'nuban' && bank.active !== false && bank.is_deleted !== true)
-      .map(bank => ({ code: String(bank.code), name: String(bank.name) }))
+      .map(bank => [String(bank.code), { code: String(bank.code), name: String(bank.name) }])).values())
       .sort((a, b) => a.name.localeCompare(b.name));
     transferBanksCachedAt = Date.now();
     return transferBanksCache;
+    })();
+    try {
+      return await transferBanksPromise;
+    } finally {
+      transferBanksPromise = null;
+    }
   }
   async function getTransferBank(code) {
     const bank = (await listTransferBanks()).find(item => item.code === String(code));
@@ -176,11 +195,44 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         });
         return { status: 'currency_mismatch' };
       }
-      // If Paystack adds its fee on top, data.amount is bigger than the order price. The order price we asked for
-      // comes back as requested_amount. The customer must have paid at least that; underpayment is refused by the database.
+      // The authoritative requested amount is the amount saved when JajiGo
+      // initialized this payment. Paystack's requested_amount is a cross-check,
+      // never a replacement for the database amount.
+      const { data: payment, error: paymentError } = await db.from('payment_records')
+        .select('amount_kobo,status').eq('reference', reference).maybeSingle();
+      if (paymentError) throw paymentError;
+      if (!payment || !Number.isSafeInteger(Number(payment.amount_kobo)) || Number(payment.amount_kobo) <= 0) {
+        throw fail(409, 'The saved payment amount is missing or invalid. This payment needs finance review.');
+      }
+      if (payment.status !== 'initialized') return { status: payment.status || 'not_settleable' };
       const charged = Number(d.amount);
-      const requested = d.requested_amount != null ? Number(d.requested_amount) : charged;
-      const effective = charged >= requested ? requested : charged;
+      const requested = d.requested_amount == null ? null : Number(d.requested_amount);
+      const expected = Number(payment.amount_kobo);
+      if (!Number.isSafeInteger(charged) || charged <= 0 ||
+          (requested !== null && (!Number.isSafeInteger(requested) || requested <= 0))) {
+        const { error: auditError } = await log(null, 'payment_invalid_verified_amount', 'payment_records', reference, {
+          amount: d.amount ?? null, requested_amount: d.requested_amount ?? null
+        });
+        if (auditError) throw auditError;
+        return { status: 'amount_invalid_review' };
+      }
+      if (requested !== null && requested !== expected) {
+        const { error: auditError } = await log(null, 'payment_requested_amount_mismatch', 'payment_records', reference, {
+          expected_amount_kobo: expected, requested_amount_kobo: requested, charged_amount_kobo: charged
+        });
+        if (auditError) throw auditError;
+        return { status: 'amount_mismatch_review' };
+      }
+      if (requested === null && charged > expected) {
+        // Do not treat an unexplained surplus as customer wallet credit. Settle
+        // only the amount JajiGo originally requested and retain an audit trail.
+        const { error: auditError } = await log(null, 'payment_surplus_without_requested_amount', 'payment_records', reference, {
+          expected_amount_kobo: expected, charged_amount_kobo: charged,
+          surplus_kobo: charged - expected
+        });
+        if (auditError) throw auditError;
+      }
+      const effective = Math.min(charged, expected);
       const { data, error } = await db.rpc('settle_payment', { p_reference: reference, p_amount: effective, p_channel: d.channel || null, p_raw: d });
       if (error) throw error;
       return data;
@@ -339,6 +391,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       account_name: z.string().trim().min(3).max(100)
     }), req.body);
     const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
     const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
@@ -663,12 +716,28 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
         if (transfer.reference !== reference) throw fail(502, 'Paystack transfer reference mismatch');
         const recipient = transfer.recipient || {};
         const details = recipient.details || {};
-        const eventKey = crypto.createHash('sha256').update(req.rawBody).digest('hex');
-        const { error } = await db.rpc('record_paystack_withdrawal_event', {
+        const verifiedStatus = normalizeTransferStatus(transfer.status);
+        // The same signed webhook body can be retried after Paystack's verify
+        // endpoint moves from pending/mismatch to a final state. Fingerprint
+        // the verified state as well as the raw event so each distinct verified
+        // outcome can be processed once without suppressing a later success.
+        const eventFingerprint = [
+          crypto.createHash('sha256').update(req.rawBody).digest('hex'),
+          reference,
+          verifiedStatus,
+          String(transfer.amount ?? ''),
+          String(transfer.currency || '').toUpperCase(),
+          String(recipient.recipient_code || ''),
+          String(details.account_number || '').replace(/\D/g, ''),
+          String(details.bank_code || ''),
+          String(transfer.transfer_code || '')
+        ].join('\n');
+        const eventKey = crypto.createHash('sha256').update(eventFingerprint).digest('hex');
+        const { data: eventResult, error } = await db.rpc('record_paystack_withdrawal_event', {
           p_event_key: eventKey,
           p_event_type: ev.event,
           p_transfer_reference: reference,
-          p_transfer_status: normalizeTransferStatus(transfer.status),
+          p_transfer_status: verifiedStatus,
           p_amount_kobo: Number(transfer.amount),
           p_currency: transfer.currency || null,
           p_recipient_code: recipient.recipient_code || null,
@@ -678,6 +747,23 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           p_failure_reason: transfer.reason || transfer.message || null
         });
         if (error) throw error;
+        const outcome = eventResult && eventResult.status || 'unknown_result';
+        const acknowledged = [
+          'success_verified','funds_released','already_released',
+          'late_failure_ignored','duplicate_event'
+        ].includes(outcome);
+        if (!acknowledged) {
+          const { error: auditError } = await log(null, 'paystack_withdrawal_webhook_review',
+            'withdrawal_requests', reference, {
+              webhook_event: ev.event,
+              outcome,
+              verified_transfer_status: normalizeTransferStatus(transfer.status),
+              event_key: eventKey
+            });
+          if (auditError) throw auditError;
+          console.error('withdrawal webhook requires reconciliation', reference, outcome);
+          return res.sendStatus(500); // Retryable outcomes are reprocessed by the migration above.
+        }
       } catch (e) {
         console.error('withdrawal transfer webhook failed', e.message);
         return res.sendStatus(500); // Paystack retries; event processing is idempotent
@@ -716,6 +802,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- Wallets (read only; money only moves inside the database functions) ----------
   app.get('/api/wallet', requireAuth, wrap(async (req, res) => {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
     const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
@@ -723,12 +810,24 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!shops || !shops.length) throw fail(403, 'Register a Shopping seller business first');
     if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose wallet you want to view.');
     const shop = shops[0];
-    const { data: w } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('owner_id', req.user.id).eq('business_id', shop.id).maybeSingle();
-    const { data: tx } = w ? await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30) : { data: [] };
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled').eq('business_id', shop.id);
+    const { data: w, error: walletError } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('owner_id', req.user.id).eq('business_id', shop.id).maybeSingle();
+    if (walletError) throw walletError;
+    let tx = [];
+    let wd = [];
+    if (w) {
+      const { data, error } = await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30);
+      if (error) throw error;
+      tx = data || [];
+      const { data: withdrawals, error: withdrawalError } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, status, admin_note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(10);
+      if (withdrawalError) throw withdrawalError;
+      wd = withdrawals || [];
+    }
+    const { data: cr, error: commissionError } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled, voided').eq('business_id', shop.id).eq('voided', false);
+    if (commissionError) throw commissionError;
+    if (!w && (cr || []).length) throw fail(409, 'Wallet account is missing despite recorded business activity. Support reconciliation is required.');
     const sum = (l, f) => (l || []).reduce((s, x) => s + f(x), 0);
-    const { data: wd } = w ? await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, status, admin_note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
-    const { data: ms } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
+    const { data: ms, error: settingsError } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
+    if (settingsError) throw settingsError;
     res.json({
       withdrawals: (wd || []).map((x) => ({ ...x, account_number: '••••' + String(x.account_number).slice(-4) })), min_withdrawal_kobo: Number(ms && ms.value) || 50000,
       pending_kobo: w ? w.pending_kobo : 0, available_kobo: w ? w.available_kobo : 0, transactions: tx || [],

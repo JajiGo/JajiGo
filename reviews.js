@@ -190,7 +190,8 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
   // ---------- SELLER: see reviews of own products and reply once (editable) ----------
   async function myShopId(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
-    let q = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) uuid(requestedId);
+    let q = db.from('businesses').select('id, verification').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) q = q.eq('id', requestedId);
     const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
     if (error) throw error;
@@ -198,6 +199,7 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
     if (!rows.length) throw fail(403, 'No shop found for this account');
     if (!requestedId && rows.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the business you want to manage.');
     const business = rows[0];
+    if (business.verification !== 'approved') throw fail(403, 'Your shop is not approved yet');
     return business.id;
   }
   app.get('/api/seller/reviews', requireAuth, wrap(async (req, res) => {
