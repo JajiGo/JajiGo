@@ -117,3 +117,9 @@ test('registered category lookup propagates database errors instead of accepting
     (error) => error === failure,
   );
 });
+
+test('registered category lookup fails closed for unknown marketplace values', async () => {
+  const mock = categoryDb({ data: { id: 3 }, error: null });
+  assert.equal(await isActiveBusinessCategory(mock.db, 'unknown', 3), false);
+  assert.deepEqual(mock.calls, []);
+});
