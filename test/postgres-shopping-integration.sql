@@ -68,6 +68,7 @@ $first_migration_paid_guard$;
 \i migrations/20261215_fix_payment_settlement_lock_order.sql
 \i migrations/20261215_restrict_trigger_function_execution.sql
 \i migrations/20261216_atomic_shopping_checkout.sql
+\i migrations/20261223120000_morning_rush_checkout_cap.sql
 \i migrations/20261216_atomic_shopping_checkout_credit.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
