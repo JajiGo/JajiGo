@@ -36,10 +36,10 @@ function setup(db) {
 function req(id=''){return {user:{id:'owner-1'},query:{},body:{},get:n=>n==='x-business-id'?id:''};}
 function res(){return {statusCode:200,body:null,status(c){this.statusCode=c;return this;},json(b){this.body=b;return this;}};}
 const businesses=[
- {id:'service-a',owner_id:'owner-1',marketplace:'services',verification:'approved',custom_type:'Electrical services',created_at:'2026-01-01'},
- {id:'service-b',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-02'},
- {id:'shop-a',owner_id:'owner-1',marketplace:'shopping',verification:'approved',created_at:'2026-01-03'},
- {id:'other-service',owner_id:'owner-2',marketplace:'services',verification:'approved',created_at:'2026-01-04'}
+ {id:'20000000-0000-4000-8000-000000000001',owner_id:'owner-1',marketplace:'services',verification:'approved',custom_type:'Electrical services',created_at:'2026-01-01'},
+ {id:'20000000-0000-4000-8000-000000000002',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-02'},
+ {id:'10000000-0000-4000-8000-000000000001',owner_id:'owner-1',marketplace:'shopping',verification:'approved',created_at:'2026-01-03'},
+ {id:'30000000-0000-4000-8000-000000000002',owner_id:'owner-2',marketplace:'services',verification:'approved',created_at:'2026-01-04'}
 ];
 test('provider dashboard requires explicit service business selection',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
@@ -47,7 +47,7 @@ test('provider dashboard requires explicit service business selection',async()=>
 });
 test('provider summary exposes the selected custom business category',async()=>{
  const route=setup(makeDb({businesses,service_bookings:[]})).get('GET /api/provider/summary'), out=res();
- await route(req('service-a'),out);
+ await route(req('20000000-0000-4000-8000-000000000001'),out);
  assert.equal(out.body.provider.type,'Electrical services');
  assert.equal(out.body.provider.business_type_id,null);
 });
@@ -56,23 +56,23 @@ test('provider earnings include only the selected service business',async()=>{
  const db=makeDb({
   businesses,
   commission_records:[
-   {business_id:'service-a',gross_kobo:1000,commission_kobo:100,settled:false,voided:false,booking_id:'bk-a'},
-   {business_id:'service-b',gross_kobo:9000,commission_kobo:900,settled:false,voided:false,booking_id:'bk-b'},
-   {business_id:'shop-a',gross_kobo:5000,commission_kobo:500,settled:false,voided:false,booking_id:null}
+   {business_id:'20000000-0000-4000-8000-000000000001',gross_kobo:1000,commission_kobo:100,settled:false,voided:false,booking_id:'bk-a'},
+   {business_id:'20000000-0000-4000-8000-000000000002',gross_kobo:9000,commission_kobo:900,settled:false,voided:false,booking_id:'bk-b'},
+   {business_id:'10000000-0000-4000-8000-000000000001',gross_kobo:5000,commission_kobo:500,settled:false,voided:false,booking_id:null}
   ],
-  service_bookings:[{business_id:'service-a',status:'completed'},{business_id:'service-b',status:'requested'}]
+  service_bookings:[{business_id:'20000000-0000-4000-8000-000000000001',status:'completed'},{business_id:'20000000-0000-4000-8000-000000000002',status:'requested'}]
  },calls);
  const route=setup(db).get('GET /api/provider/earnings'), out=res();
- await route(req('service-a'),out);
+ await route(req('20000000-0000-4000-8000-000000000001'),out);
  assert.equal(out.body.total_earned_kobo,1000);
  assert.equal(out.body.commission_owed_kobo,100);
  assert.equal(out.body.jobs_completed,1);
- assert.ok(calls.some(([t,k,v])=>t==='commission_records'&&k==='business_id'&&v==='service-a'));
- assert.ok(calls.some(([t,k,v])=>t==='service_bookings'&&k==='business_id'&&v==='service-a'));
+ assert.ok(calls.some(([t,k,v])=>t==='commission_records'&&k==='business_id'&&v==='20000000-0000-4000-8000-000000000001'));
+ assert.ok(calls.some(([t,k,v])=>t==='service_bookings'&&k==='business_id'&&v==='20000000-0000-4000-8000-000000000001'));
 });
 test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
- await assert.rejects(route(req('shop-a'),res()),e=>e.status===403);
+ await assert.rejects(route(req('10000000-0000-4000-8000-000000000001'),res()),e=>e.status===403);
 });
 
 test('specialist service businesses receive dedicated provider dashboard profiles and workflows', () => {
