@@ -6,7 +6,8 @@ begin;
 create extension if not exists btree_gist;
 
 alter table public.service_bookings
-  add column if not exists duration_minutes_snapshot integer;
+  add column if not exists duration_minutes_snapshot integer,
+  add column if not exists scheduled_end_at timestamptz;
 
 -- Backfill from the service definition. Do not guess a duration for legacy
 -- bookings: an unknown duration makes overlap protection mathematically unsafe.
@@ -35,6 +36,13 @@ $booking_duration_backfill_guard$;
 
 alter table public.service_bookings
   alter column duration_minutes_snapshot set not null;
+
+-- Materialize the appointment end once. Adding an interval to timestamptz is
+-- timezone-sensitive and therefore cannot appear in an immutable index expression.
+update public.service_bookings
+set scheduled_end_at = scheduled_at + make_interval(mins => duration_minutes_snapshot)
+where scheduled_at is not null
+  and scheduled_end_at is null;
 
 alter table public.service_bookings
   add constraint service_bookings_duration_snapshot_range
@@ -87,6 +95,13 @@ begin
     new.duration_minutes_snapshot := old.duration_minutes_snapshot;
   end if;
 
+  if new.scheduled_at is null then
+    new.scheduled_end_at := null;
+  else
+    new.scheduled_end_at := new.scheduled_at
+      + make_interval(mins => new.duration_minutes_snapshot);
+  end if;
+
   return new;
 end
 $booking_duration_snapshot$;
@@ -115,15 +130,8 @@ begin
    and b.status::text in (
      'requested','quoted','accepted','provider_on_the_way','in_progress','scheduled'
    )
-   and tstzrange(
-     b.scheduled_at,
-     b.scheduled_at + make_interval(mins => b.duration_minutes_snapshot),
-     '[)'
-   ) && tstzrange(
-     a.scheduled_at,
-     a.scheduled_at + make_interval(mins => a.duration_minutes_snapshot),
-     '[)'
-   )
+   and tstzrange(b.scheduled_at, b.scheduled_end_at, '[)')
+       && tstzrange(a.scheduled_at, a.scheduled_end_at, '[)')
   where a.scheduled_at is not null
     and a.status::text in (
       'requested','quoted','accepted','provider_on_the_way','in_progress','scheduled'
@@ -142,11 +150,7 @@ alter table public.service_bookings
   add constraint service_bookings_no_active_time_overlap
   exclude using gist (
     business_id with =,
-    tstzrange(
-      scheduled_at,
-      scheduled_at + make_interval(mins => duration_minutes_snapshot),
-      '[)'
-    ) with &&
+    tstzrange(scheduled_at, scheduled_end_at, '[)') with &&
   )
   where (
     scheduled_at is not null
