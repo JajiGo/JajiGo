@@ -975,7 +975,7 @@ $success_event$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '81000000-0000-0000-0000-000000000004',
+  '81000000-0000-0000-0000-000000000010',
   '50000000-0000-0000-0000-000000000004',
   10000,'Test Bank','044','0123456789','Test Account'
 );
