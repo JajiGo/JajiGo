@@ -59,6 +59,10 @@ begin
       where id='40000000-0000-0000-0000-000000000221') <> 60 then
     raise exception 'booking duration snapshot changed after catalogue edit';
   end if;
+  if (select scheduled_end_at from service_bookings
+      where id='40000000-0000-0000-0000-000000000221') <> '2030-01-01 11:00:00+00'::timestamptz then
+    raise exception 'stored appointment end is incorrect or changed after catalogue edit';
+  end if;
 
   begin
     insert into service_bookings(id,business_id,service_id,scheduled_at,status) values
