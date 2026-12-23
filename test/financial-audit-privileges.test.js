@@ -17,7 +17,7 @@ test('audit log table privileges are revoked from public API roles and service r
 
 test('audit log sequence cannot be used by public API roles', () => {
   assert.match(migration, /revoke all privileges on sequence public\.financial_audit_log_id_seq\s+from public, anon, authenticated, service_role/i);
-  assert.match(migration, /grant usage, select on sequence public\.financial_audit_log_id_seq to service_role/i);
+  assert.match(migration, /grant usage on sequence public\.financial_audit_log_id_seq to service_role/i);
 });
 
 test('privilege hardening is transactional and does not remove the immutable trigger or admin read policy', () => {
