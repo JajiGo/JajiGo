@@ -5,6 +5,7 @@ on:
     branches:
       - feature/multi-business-context
       - design/premium-luxury-home
+      - fix/business-registration-validation
   pull_request:
     branches:
       - main
