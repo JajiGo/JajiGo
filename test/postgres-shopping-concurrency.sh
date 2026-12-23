@@ -286,3 +286,124 @@ $assert_morning_cap$;
 SQL
 
 echo 'POSTGRES MORNING RUSH TESTS PASSED: mixed-cart classification and concurrent daily-cap enforcement'
+
+# A cancellation racing a verified payment settlement must serialize on the order
+# row. If cancellation owns the lock first, the late settlement must observe the
+# refunded payment and must not mint seller earnings or a second customer refund.
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into profiles(id) values
+ ('10000000-0000-0000-0000-000000000120'),
+ ('10000000-0000-0000-0000-000000000121')
+on conflict do nothing;
+
+insert into businesses(id,owner_id,marketplace,name)
+values ('20000000-0000-0000-0000-000000000120',
+        '10000000-0000-0000-0000-000000000121',
+        'shopping','Settlement Cancellation Race Shop')
+on conflict do nothing;
+
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values
+ ('50000000-0000-0000-0000-000000000120',
+  '10000000-0000-0000-0000-000000000120',null,0,0),
+ ('50000000-0000-0000-0000-000000000121',
+  '10000000-0000-0000-0000-000000000121',
+  '20000000-0000-0000-0000-000000000120',900,0)
+on conflict do nothing;
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('65000000-0000-0000-0000-000000000120',
+        '10000000-0000-0000-0000-000000000120',
+        '20000000-0000-0000-0000-000000000120',
+        'accepted','pickup',1000,1000,'paid')
+on conflict do nothing;
+
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values ('CANCEL-SETTLEMENT-RACE-120','shopping',
+        '65000000-0000-0000-0000-000000000120',
+        '10000000-0000-0000-0000-000000000120',
+        1000,'initialized','jajigo_collects')
+on conflict (reference) do nothing;
+
+insert into commission_records(payment_id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
+select pr.id,o.id,o.business_id,1000,10,100,900,'jajigo_collects',false,false
+from payment_records pr
+join orders o on o.id=pr.order_id
+where pr.reference='CANCEL-SETTLEMENT-RACE-120'
+  and not exists(select 1 from commission_records cr where cr.order_id=o.id);
+SQL
+
+# Hold the order lock before the settlement request reads its payment row.
+# The settlement session then reads "initialized" and blocks on the order row.
+(
+  psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+begin;
+select id from orders
+where id='65000000-0000-0000-0000-000000000120'
+for update;
+select pg_sleep(1.2);
+update orders
+set status='cancelled',cancel_reason='concurrent cancellation test'
+where id='65000000-0000-0000-0000-000000000120';
+commit;
+SQL
+) >"$tmp/cancel-settlement-cancel.log" 2>&1 &
+cancel_pid=$!
+
+sleep 0.2
+set +e
+settlement_result="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "select public.settle_payment('CANCEL-SETTLEMENT-RACE-120',1000,'test','{}'::jsonb)->>'status';" 2>"$tmp/cancel-settlement-settle.log")"
+settlement_status=$?
+wait "$cancel_pid"
+cancel_status=$?
+set -e
+
+if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_settled" ]; then
+  cat "$tmp/cancel-settlement-cancel.log" "$tmp/cancel-settlement-settle.log"
+  echo "Cancellation/settlement race did not serialize to one refunded outcome: $settlement_result" >&2
+  exit 1
+fi
+
+psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+do $assert_cancel_settlement_race$
+begin
+  if (select status from orders where id='65000000-0000-0000-0000-000000000120') <> 'cancelled'
+     or (select payment_status from orders where id='65000000-0000-0000-0000-000000000120') <> 'refunded' then
+    raise exception 'cancellation/settlement race left an inconsistent order state';
+  end if;
+  if (select status from payment_records where reference='CANCEL-SETTLEMENT-RACE-120') <> 'refunded' then
+    raise exception 'late settlement overwrote the cancellation refund';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000120') <> 1000 then
+    raise exception 'cancellation/settlement race did not refund customer exactly once';
+  end if;
+  if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000121') <> 0 then
+    raise exception 'cancellation/settlement race left seller pending earnings';
+  end if;
+  if exists(select 1 from commission_records
+            where order_id='65000000-0000-0000-0000-000000000120' and not voided) then
+    raise exception 'cancellation/settlement race left an active commission';
+  end if;
+  if (select count(*) from customer_refunds
+      where order_id='65000000-0000-0000-0000-000000000120'
+        and payment_id=(select id from payment_records where reference='CANCEL-SETTLEMENT-RACE-120')
+        and kind='order_cancelled' and amount_kobo=1000) <> 1 then
+    raise exception 'cancellation/settlement race did not create exactly one refund record';
+  end if;
+  if (select count(*) from wallet_transactions
+      where wallet_id='50000000-0000-0000-0000-000000000120'
+        and payment_id=(select id from payment_records where reference='CANCEL-SETTLEMENT-RACE-120')
+        and kind='refund' and amount_kobo=1000) <> 1 then
+    raise exception 'cancellation/settlement race did not create exactly one refund ledger entry';
+  end if;
+  if exists(select 1 from wallet_transactions
+            where wallet_id='50000000-0000-0000-0000-000000000121'
+              and payment_id=(select id from payment_records where reference='CANCEL-SETTLEMENT-RACE-120')
+              and kind='earning_pending') then
+    raise exception 'late settlement created seller earnings after cancellation';
+  end if;
+end
+$assert_cancel_settlement_race$;
+SQL
+
+echo 'POSTGRES FINANCIAL CONCURRENCY TEST PASSED: cancellation versus payment settlement'
