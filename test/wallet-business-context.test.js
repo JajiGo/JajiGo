@@ -116,6 +116,17 @@ test('shop wallet fails closed when its wallet query errors', async () => {
   await assert.rejects(route(request('10000000-0000-4000-8000-000000000001'), response()), error => error === dbError);
 });
 
+test('shop wallet does not report zero when business activity exists without a wallet account', async () => {
+  const db = makeDb({
+    businesses,
+    commission_records: [{ business_id: '10000000-0000-4000-8000-000000000001', gross_kobo: 50000, commission_kobo: 5000, voided: false }]
+  });
+  const route = harness(db).get('GET /api/wallet');
+  await assert.rejects(route(request('10000000-0000-4000-8000-000000000001'), response()), error =>
+    error.status === 409 && /Wallet account is missing/.test(error.message)
+  );
+});
+
 test('shop wallet rejects a business owned by someone else', async () => {
   const db = makeDb({ businesses });
   const route = harness(db).get('GET /api/wallet');
