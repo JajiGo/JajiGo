@@ -97,6 +97,9 @@ on public.service_bookings
 for each row
 execute function public.set_service_booking_duration_snapshot();
 
+revoke execute on function public.set_service_booking_duration_snapshot()
+  from public, anon, authenticated;
+
 -- Fail with a clear diagnostic before PostgreSQL creates the exclusion
 -- constraint if historical active appointments already overlap.
 do $booking_overlap_preflight$
