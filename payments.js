@@ -810,12 +810,23 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     if (!shops || !shops.length) throw fail(403, 'Register a Shopping seller business first');
     if (!requestedId && shops.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the shop whose wallet you want to view.');
     const shop = shops[0];
-    const { data: w } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('owner_id', req.user.id).eq('business_id', shop.id).maybeSingle();
-    const { data: tx } = w ? await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30) : { data: [] };
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled, voided').eq('business_id', shop.id).eq('voided', false);
+    const { data: w, error: walletError } = await db.from('wallet_accounts').select('id, pending_kobo, available_kobo').eq('owner_id', req.user.id).eq('business_id', shop.id).maybeSingle();
+    if (walletError) throw walletError;
+    let tx = [];
+    let wd = [];
+    if (w) {
+      const { data, error } = await db.from('wallet_transactions').select('kind, amount_kobo, note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(30);
+      if (error) throw error;
+      tx = data || [];
+      const { data: withdrawals, error: withdrawalError } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, status, admin_note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(10);
+      if (withdrawalError) throw withdrawalError;
+      wd = withdrawals || [];
+    }
+    const { data: cr, error: commissionError } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled, voided').eq('business_id', shop.id).eq('voided', false);
+    if (commissionError) throw commissionError;
     const sum = (l, f) => (l || []).reduce((s, x) => s + f(x), 0);
-    const { data: wd } = w ? await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, account_number, status, admin_note, created_at').eq('wallet_id', w.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
-    const { data: ms } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
+    const { data: ms, error: settingsError } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
+    if (settingsError) throw settingsError;
     res.json({
       withdrawals: (wd || []).map((x) => ({ ...x, account_number: '••••' + String(x.account_number).slice(-4) })), min_withdrawal_kobo: Number(ms && ms.value) || 50000,
       pending_kobo: w ? w.pending_kobo : 0, available_kobo: w ? w.available_kobo : 0, transactions: tx || [],
