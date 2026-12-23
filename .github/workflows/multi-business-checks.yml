@@ -6,6 +6,8 @@ on:
       - feature/multi-business-context
       - design/premium-luxury-home
       - 'fix/**'
+      - 'fix/**'
+      - 'security/**'
   pull_request:
     branches:
       - main
