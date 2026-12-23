@@ -92,7 +92,10 @@ begin
       );
       update payment_records set status = 'refunded'
       where order_id = new.id and status = 'success';
-      update orders set payment_status = 'refunded' where id = new.id;
+      -- This is a BEFORE UPDATE trigger: mutate NEW directly. Updating the same
+      -- row recursively here is overwritten by the outer UPDATE after the trigger
+      -- returns, which can leave payment_status='paid' after the refund.
+      new.payment_status := 'refunded';
       insert into financial_audit_log (action, entity, entity_id, details)
       values (
         'order_refunded_to_wallet', 'orders', new.id::text,
