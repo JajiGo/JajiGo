@@ -139,3 +139,20 @@ test('multi-business earnings release is pinned to the current business owner wa
   assert.match(definition, /pending_kobo >= cr\.net_kobo/);
   assert.match(definition, /business_pending_balance_insufficient/);
 });
+
+
+test('seller withdrawal RPC accepts and persists the verified bank code', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261215_enable_multiple_businesses_per_owner.sql'),
+    'utf8'
+  );
+  const start = migration.indexOf('create or replace function public.request_seller_withdrawal_for_business(');
+  const end = migration.indexOf('$function$;', start);
+  assert.notEqual(start, -1, 'migration must define the business-scoped seller withdrawal RPC');
+  const definition = migration.slice(start, end).toLowerCase();
+
+  assert.match(definition, /p_bank_code text/);
+  assert.match(definition, /bank_name, bank_code, account_number, account_name/);
+  assert.match(definition, /p_bank_name, p_bank_code, p_acct, p_acct_name/);
+  assert.match(migration, /request_seller_withdrawal_for_business\\(uuid, uuid, bigint, text, text, text, text\\)/);
+});
