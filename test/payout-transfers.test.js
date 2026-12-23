@@ -148,6 +148,26 @@ test('payment webhook route accepts the timestamped Paystack-Signature header', 
   }
 });
 
+test('legacy API-key signature is rejected when a dedicated webhook secret is configured', async () => {
+  const previous = process.env.PAYSTACK_SECRET_KEY;
+  const previousWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+  process.env.PAYSTACK_SECRET_KEY = secret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = webhookSecret;
+  try {
+    const route = webhookRouteHarness();
+    const body = Buffer.from('{"event":"test.event"}');
+    const digest = crypto.createHmac('sha512', secret).update(body).digest('hex');
+    const res = webhookResponse();
+    await route({ rawBody: body, headers: { 'x-paystack-signature': digest }, body: { event: 'test.event' } }, res);
+    assert.equal(res.code, 401);
+  } finally {
+    if (previous === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = previous;
+    if (previousWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    else process.env.PAYSTACK_WEBHOOK_SECRET = previousWebhookSecret;
+  }
+});
+
 test('payment webhook route retains legacy signature support and rejects invalid signatures', async () => {
   const previous = process.env.PAYSTACK_SECRET_KEY;
   process.env.PAYSTACK_SECRET_KEY = secret;
