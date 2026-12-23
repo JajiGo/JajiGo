@@ -1696,3 +1696,52 @@ begin
 end
 $available_wallet_reconciliation$;
 
+
+-- Atomic provider schedule persistence uses the exact business authorized by the API.
+\\i migrations/20261223140000_atomic_provider_schedule.sql
+
+do $provider_schedule_rpc$
+declare
+  availability_count integer;
+  day_off_count integer;
+begin
+  perform public.save_provider_schedule(
+    '20000000-0000-0000-0000-0000000000a2',
+    '[{"weekday":1,"start_time":"08:00","end_time":"17:00"},{"weekday":3,"start_time":"09:00","end_time":"18:00"}]'::jsonb,
+    array['2030-01-01'::date,'2030-01-02'::date]
+  );
+  select count(*) into availability_count from public.provider_availability
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  select count(*) into day_off_count from public.provider_days_off
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  if availability_count <> 2 or day_off_count <> 2 then
+    raise exception 'provider schedule RPC failed initial replacement';
+  end if;
+
+  perform public.save_provider_schedule(
+    '20000000-0000-0000-0000-0000000000a2',
+    '[{"weekday":5,"start_time":"10:00","end_time":"16:00"}]'::jsonb,
+    array['2030-02-01'::date]
+  );
+  select count(*) into availability_count from public.provider_availability
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  select count(*) into day_off_count from public.provider_days_off
+  where business_id='20000000-0000-0000-0000-0000000000a2';
+  if availability_count <> 1 or day_off_count <> 1
+     or not exists (select 1 from public.provider_availability
+                    where business_id='20000000-0000-0000-0000-0000000000a2'
+                      and weekday=5 and start_time='10:00' and end_time='16:00')
+     or not exists (select 1 from public.provider_days_off
+                    where business_id='20000000-0000-0000-0000-0000000000a2'
+                      and day='2030-02-01') then
+    raise exception 'provider schedule RPC failed replacement semantics';
+  end if;
+
+  if has_function_privilege('anon','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE')
+     or has_function_privilege('authenticated','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE')
+     or not has_function_privilege('service_role','public.save_provider_schedule(uuid,jsonb,date[])','EXECUTE') then
+    raise exception 'provider schedule RPC privileges are incorrect';
+  end if;
+end
+$provider_schedule_rpc$;
+
