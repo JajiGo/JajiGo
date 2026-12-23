@@ -1595,6 +1595,7 @@ begin
     'public.profile_welcome()',
     'public.record_service_commission()',
     'public.release_order_earnings()',
+    'public.orders_cancel_money()',
     'public.sync_id_on_file()'
   ] loop
     if has_function_privilege('anon',fn,'EXECUTE')
