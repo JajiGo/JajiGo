@@ -53,6 +53,22 @@ jobs:
           PGPASSWORD: jajigo_test_only
           PGDATABASE: jajigo_test
         run: psql -v ON_ERROR_STOP=1 -f test/postgres-shopping-integration.sql
+      - name: Execute PostgreSQL service booking overlap integration tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: psql -v ON_ERROR_STOP=1 -f test/postgres-service-booking-integration.sql
+      - name: Execute concurrent PostgreSQL service booking collision tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: bash test/postgres-service-booking-concurrency.sh
       - name: Execute concurrent PostgreSQL checkout race tests
         env:
           PGHOST: localhost
