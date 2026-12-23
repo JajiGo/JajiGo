@@ -78,6 +78,20 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const endLocal = lagos(end.toISOString());
     const { data: off } = await db.from('provider_days_off').select('id').eq('business_id', businessId).eq('day', l.day).maybeSingle();
     if (off) throw fail(400, 'The provider is off on that day. Please choose another day.');
+    // Friendly pre-check for existing appointments. PostgreSQL's exclusion
+    // constraint remains the authority for simultaneous booking races.
+    const { data: busy, error: busyError } = await db.from('service_bookings')
+      .select('scheduled_at, duration_minutes_snapshot')
+      .eq('business_id', businessId)
+      .in('status', ['requested', 'quoted', 'accepted', 'provider_on_the_way', 'in_progress', 'scheduled'])
+      .gte('scheduled_at', new Date(t - 24 * 60 * 60000).toISOString())
+      .lt('scheduled_at', end.toISOString());
+    if (busyError) throw fail(503, 'Could not verify provider availability. Please try again.');
+    if ((busy || []).some((booking) => {
+      const bookedStart = new Date(booking.scheduled_at).getTime();
+      const bookedEnd = bookedStart + Number(booking.duration_minutes_snapshot) * 60000;
+      return bookedStart < end.getTime() && bookedEnd > t;
+    })) throw fail(409, 'That time overlaps another appointment. Please choose another time.');
     const { data: hrs } = await db.from('provider_availability').select('weekday, start_time, end_time').eq('business_id', businessId);
     if (hrs && hrs.length) {
       const h = hrs.find((x) => x.weekday === l.weekday);
