@@ -17,6 +17,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   // The caller's approved Shopping business (sellers only touch their own)
   async function myShop(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId && !z.string().uuid().safeParse(requestedId).success) throw fail(400, 'Invalid id');
     let q = db.from('businesses').select('*').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) q = q.eq('id', requestedId);
     const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
