@@ -213,18 +213,18 @@ insert into profiles(id) values
  ('10000000-0000-0000-0000-000000000105')
 on conflict do nothing;
 
-insert into businesses(id,owner_id,marketplace,name,verification,morning_rush_approved,morning_enabled,morning_paused,morning_open,morning_close,morning_max_orders)
+insert into businesses(id,owner_id,marketplace,name,verification,morning_max_orders)
 values
- ('20000000-0000-0000-0000-000000000105','10000000-0000-0000-0000-000000000101','shopping','Morning Cap Race','approved',true,true,false,'06:00','10:00',1),
- ('20000000-0000-0000-0000-000000000106','10000000-0000-0000-0000-000000000101','shopping','Morning Mixed Cart','approved',true,true,false,'06:00','10:00',null)
+ ('20000000-0000-0000-0000-000000000105','10000000-0000-0000-0000-000000000101','shopping','Morning Cap Race','approved',1),
+ ('20000000-0000-0000-0000-000000000106','10000000-0000-0000-0000-000000000101','shopping','Morning Mixed Cart','approved',null)
 on conflict (id) do update set morning_max_orders=excluded.morning_max_orders;
 
-insert into products(id,business_id,name,price_kobo,stock,is_available,is_approved,is_morning_rush,morning_rush_status)
+insert into products(id,business_id,name,price_kobo,stock,is_available,is_approved,is_morning_rush)
 values
- ('30000000-0000-0000-0000-000000000105','20000000-0000-0000-0000-000000000105','Breakfast A',1000,1,true,true,true,'approved'),
- ('30000000-0000-0000-0000-000000000106','20000000-0000-0000-0000-000000000105','Breakfast B',1000,1,true,true,true,'approved'),
- ('30000000-0000-0000-0000-000000000107','20000000-0000-0000-0000-000000000106','Mixed breakfast item',1000,2,true,true,true,'approved'),
- ('30000000-0000-0000-0000-000000000108','20000000-0000-0000-0000-000000000106','Regular item',1000,2,true,true,false,null)
+ ('30000000-0000-0000-0000-000000000105','20000000-0000-0000-0000-000000000105','Breakfast A',1000,1,true,true,true),
+ ('30000000-0000-0000-0000-000000000106','20000000-0000-0000-0000-000000000105','Breakfast B',1000,1,true,true,true),
+ ('30000000-0000-0000-0000-000000000107','20000000-0000-0000-0000-000000000106','Mixed breakfast item',1000,2,true,true,true),
+ ('30000000-0000-0000-0000-000000000108','20000000-0000-0000-0000-000000000106','Regular item',1000,2,true,true,false)
 on conflict (id) do nothing;
 
 insert into shopping_cart_items(customer_id,product_id,quantity) values
