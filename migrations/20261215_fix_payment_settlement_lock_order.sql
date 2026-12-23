@@ -68,6 +68,18 @@ begin
     raise exception 'unknown order';
   end if;
 
+  -- The cancellation AFTER trigger may update the same order row again while
+  -- the cancelling transaction holds the lock. Re-read in a fresh READ
+  -- COMMITTED statement snapshot after acquiring the lock so settlement sees
+  -- the final committed payment_status, not an intermediate tuple version.
+  select * into o
+  from orders
+  where id = v_order_id;
+
+  if not found then
+    raise exception 'unknown order';
+  end if;
+
   select * into pr
   from payment_records
   where reference = p_reference
