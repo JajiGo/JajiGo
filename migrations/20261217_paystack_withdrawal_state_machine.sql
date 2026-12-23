@@ -276,6 +276,7 @@ as $function$
 declare
   wr public.withdrawal_requests;
   inserted_count integer;
+  existing_outcome text;
   final_status text := lower(coalesce(p_transfer_status,''));
   released boolean := false;
 begin
@@ -290,7 +291,16 @@ begin
   ) on conflict(event_key) do nothing;
   get diagnostics inserted_count = row_count;
   if inserted_count = 0 then
-    return jsonb_build_object('status','duplicate_event');
+    -- A repeated non-final verification must remain retryable. A plain
+    -- duplicate_event would make the webhook route acknowledge it with HTTP 200,
+    -- preventing Paystack from retrying if the provider state later advances.
+    select outcome into existing_outcome
+    from public.paystack_withdrawal_events
+    where event_key = p_event_key;
+    return jsonb_build_object(
+      'status', coalesce(existing_outcome, 'duplicate_event'),
+      'duplicate', true
+    );
   end if;
 
   select * into wr
