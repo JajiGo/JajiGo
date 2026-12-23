@@ -194,13 +194,29 @@ create unique index one_refund_per_payment
   where payment_id is not null and kind <> 'order_cancelled';
 
 create table public.financial_audit_log (
-  id uuid primary key default gen_random_uuid(),
+  id bigserial primary key,
+  actor_id uuid,
   action text not null,
   entity text not null,
   entity_id text not null,
-  details jsonb
+  details jsonb,
+  created_at timestamptz default now()
 );
-alter table public.financial_audit_log add column actor_id uuid;
+
+create or replace function public.block_changes()
+returns trigger language plpgsql as $audit_immutable$
+begin
+  raise exception 'Table % is append-only', tg_table_name;
+end
+$audit_immutable$;
+
+create trigger audit_immutable
+before update or delete on public.financial_audit_log
+for each row execute function public.block_changes();
+
+alter table public.financial_audit_log enable row level security;
+create policy "admin audit" on public.financial_audit_log
+  for select using (false);
 
 create table public.notifications (
   id uuid primary key default gen_random_uuid(),
