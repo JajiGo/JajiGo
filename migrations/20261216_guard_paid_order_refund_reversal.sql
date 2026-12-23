@@ -90,8 +90,11 @@ begin
         new.customer_id, new.total_kobo, new.id, pid,
         'order_cancelled', coalesce(new.cancel_reason, 'Order cancelled')
       );
+      -- Also close initialized attempts. A provider verification may still
+      -- arrive after cancellation has credited the customer's internal wallet;
+      -- leaving the attempt initialized would let late settlement credit again.
       update payment_records set status = 'refunded'
-      where order_id = new.id and status = 'success';
+      where order_id = new.id and status in ('initialized', 'success');
       update orders set payment_status = 'refunded' where id = new.id;
       insert into financial_audit_log (action, entity, entity_id, details)
       values (
