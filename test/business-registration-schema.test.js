@@ -71,3 +71,49 @@ test('registration rejects string category IDs instead of coercing client input'
   });
   assert.equal(result.success, false);
 });
+
+const { isActiveBusinessCategory } = require('../business-category');
+
+function categoryDb(response) {
+  const calls = [];
+  const query = {
+    select(...args) { calls.push(['select', ...args]); return this; },
+    eq(...args) { calls.push(['eq', ...args]); return this; },
+    maybeSingle() { return Promise.resolve(response); },
+  };
+  return {
+    calls,
+    db: {
+      from(table) {
+        calls.push(['from', table]);
+        return query;
+      },
+    },
+  };
+}
+
+test('registered category lookup is scoped to the requested active marketplace category', async () => {
+  const mock = categoryDb({ data: { id: 3 }, error: null });
+  assert.equal(await isActiveBusinessCategory(mock.db, 'shopping', 3), true);
+  assert.deepEqual(mock.calls, [
+    ['from', 'provider_business_types'],
+    ['select', 'id'],
+    ['eq', 'id', 3],
+    ['eq', 'marketplace', 'shopping'],
+    ['eq', 'is_active', true],
+  ]);
+});
+
+test('registered category lookup rejects missing, inactive, or cross-marketplace categories', async () => {
+  const mock = categoryDb({ data: null, error: null });
+  assert.equal(await isActiveBusinessCategory(mock.db, 'services', 3), false);
+});
+
+test('registered category lookup propagates database errors instead of accepting an unchecked category', async () => {
+  const failure = new Error('category lookup unavailable');
+  const mock = categoryDb({ data: null, error: failure });
+  await assert.rejects(
+    isActiveBusinessCategory(mock.db, 'shopping', 3),
+    (error) => error === failure,
+  );
+});
