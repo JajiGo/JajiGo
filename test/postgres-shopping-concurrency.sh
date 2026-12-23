@@ -358,8 +358,12 @@ wait "$cancel_pid"
 cancel_status=$?
 set -e
 
-echo "CANCELLATION STATE AFTER COMMIT: $(psql -X -v ON_ERROR_STOP=1 -qAt -c \"select status || ':' || payment_status from orders where id='65000000-0000-0000-0000-000000000120'\")"
-echo "PAYMENT RECORD STATE AFTER CANCELLATION: $(psql -X -v ON_ERROR_STOP=1 -qAt -c \"select status from payment_records where reference='CANCEL-SETTLEMENT-RACE-120'\")"
+psql -X -v ON_ERROR_STOP=1 -qAt <<'SQL'
+select 'ORDER_STATE=' || status || ':' || payment_status
+from orders where id='65000000-0000-0000-0000-000000000120';
+select 'PAYMENT_STATE=' || status
+from payment_records where reference='CANCEL-SETTLEMENT-RACE-120';
+SQL
 
 if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_refunded" ]; then
   cat "$tmp/cancel-settlement-cancel.log" "$tmp/cancel-settlement-settle.log"
