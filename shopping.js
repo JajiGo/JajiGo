@@ -147,7 +147,8 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
           message.startsWith('CHECKOUT_UNAVAILABLE:')) {
         throw fail(400, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
       }
-      if (message.startsWith('CHECKOUT_STOCK:') || message.startsWith('CHECKOUT_IN_PROGRESS:')) {
+      if (message.startsWith('CHECKOUT_STOCK:') || message.startsWith('CHECKOUT_IN_PROGRESS:') ||
+          message.startsWith('CHECKOUT_MORNING_LIMIT:')) {
         throw fail(409, message.replace(/^CHECKOUT_[A-Z]+:\\s*/, ''));
       }
       throw error;
