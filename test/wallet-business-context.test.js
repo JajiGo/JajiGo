@@ -154,5 +154,5 @@ test('seller withdrawal RPC accepts and persists the verified bank code', () => 
   assert.match(definition, /p_bank_code text/);
   assert.match(definition, /bank_name, bank_code, account_number, account_name/);
   assert.match(definition, /p_bank_name, p_bank_code, p_acct, p_acct_name/);
-  assert.match(migration, /request_seller_withdrawal_for_business\\(uuid, uuid, bigint, text, text, text, text\\)/);
+  assert.ok(migration.toLowerCase().includes('request_seller_withdrawal_for_business(uuid, uuid, bigint, text, text, text, text)'), 'function grants and revokes must use the seven-argument signature');
 });
