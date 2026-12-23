@@ -326,7 +326,7 @@ values ('CANCEL-SETTLEMENT-RACE-120','shopping',
 on conflict (reference) do nothing;
 
 insert into commission_records(payment_id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
-select pr.id,o.id,o.business_id,1000,10,100,900,'jajigo_collects',false,false
+select pr.id,pr.id,o.business_id,1000,10,100,900,'jajigo_collects',false,false
 from payment_records pr
 join orders o on o.id=pr.order_id
 where pr.reference='CANCEL-SETTLEMENT-RACE-120'
@@ -358,7 +358,7 @@ wait "$cancel_pid"
 cancel_status=$?
 set -e
 
-if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_settled" ]; then
+if [ "$cancel_status" -ne 0 ] || [ "$settlement_status" -ne 0 ] || [ "$settlement_result" != "already_refunded" ]; then
   cat "$tmp/cancel-settlement-cancel.log" "$tmp/cancel-settlement-settle.log"
   echo "Cancellation/settlement race did not serialize to one refunded outcome: $settlement_result" >&2
   exit 1
