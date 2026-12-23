@@ -190,6 +190,7 @@ module.exports = function reviews({ app, db, requireAuth, requireRole, wrap, val
   // ---------- SELLER: see reviews of own products and reply once (editable) ----------
   async function myShopId(req) {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let q = db.from('businesses').select('id, verification').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) q = q.eq('id', requestedId);
     const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
