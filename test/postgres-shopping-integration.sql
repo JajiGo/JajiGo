@@ -1849,3 +1849,121 @@ begin
 end
 $provider_schedule_rpc$;
 
+
+
+-- Provider-collected commission clearing requires receipt evidence and writes
+-- the settlement audit row in the same transaction as the commission updates.
+\i migrations/20261223190000_atomic_provider_commission_clear.sql
+
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000151')
+on conflict do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000151',
+  '10000000-0000-0000-0000-000000000151','shopping','Commission Receipt Test Shop');
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo)
+values
+ ('40000000-0000-0000-0000-000000000151',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000151','delivered','pickup',12000,12000),
+ ('40000000-0000-0000-0000-000000000152',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000151','delivered','pickup',8000,8000);
+insert into commission_records(
+ id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+) values
+ ('60000000-0000-0000-0000-000000000151',
+  '40000000-0000-0000-0000-000000000151',
+  '20000000-0000-0000-0000-000000000151',12000,10,1200,10800,'provider_collects',false,false),
+ ('60000000-0000-0000-0000-000000000152',
+  '40000000-0000-0000-0000-000000000152',
+  '20000000-0000-0000-0000-000000000151',8000,10,800,7200,'provider_collects',false,false);
+
+do $provider_commission_receipt$
+declare result jsonb;
+begin
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      ' '
+    );
+    raise exception 'empty commission receipt reference was accepted';
+  exception when others then
+    if sqlerrm <> 'commission_payment_reference_required' then raise; end if;
+  end;
+
+  result := public.clear_provider_commissions_atomic(
+    '20000000-0000-0000-0000-000000000151',
+    '10000000-0000-0000-0000-000000000099',
+    'BANK-RECEIPT-151'
+  );
+  if result->>'status' <> 'cleared'
+     or (result->>'record_count')::integer <> 2
+     or (result->>'total_kobo')::bigint <> 2000
+     or result->>'payment_reference' <> 'BANK-RECEIPT-151' then
+    raise exception 'commission clear did not return the audited total: %',result;
+  end if;
+
+  if (select count(*) from commission_records
+      where business_id='20000000-0000-0000-0000-000000000151'
+        and settled and not voided) <> 2 then
+    raise exception 'commission clear did not settle exactly the outstanding records';
+  end if;
+
+  if (select count(*) from financial_audit_log
+      where action='provider_commission_received'
+        and entity='businesses'
+        and entity_id='20000000-0000-0000-0000-000000000151'
+        and details->>'payment_reference'='BANK-RECEIPT-151'
+        and (details->>'total_kobo')::bigint=2000
+        and (details->>'record_count')::integer=2) <> 1 then
+    raise exception 'commission clear did not create exactly one matching financial audit record';
+  end if;
+
+  result := public.clear_provider_commissions_atomic(
+    '20000000-0000-0000-0000-000000000151',
+    '10000000-0000-0000-0000-000000000099',
+    'BANK-RECEIPT-151'
+  );
+  if result->>'status' <> 'nothing_owed' then
+    raise exception 'repeat commission clear did not remain idempotent: %',result;
+  end if;
+
+  if has_function_privilege('anon','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE')
+     or not has_function_privilege('service_role','public.clear_provider_commissions_atomic(uuid,uuid,text)','EXECUTE') then
+    raise exception 'commission clear RPC privileges are incorrect';
+  end if;
+end
+$provider_commission_receipt$;
+
+do $provider_commission_reference_reuse$
+begin
+  insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo)
+  values ('40000000-0000-0000-0000-000000000153',
+          '10000000-0000-0000-0000-000000000001',
+          '20000000-0000-0000-0000-000000000151','delivered','pickup',5000,5000);
+  insert into commission_records(
+    id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+  ) values (
+    '60000000-0000-0000-0000-000000000153',
+    '40000000-0000-0000-0000-000000000153',
+    '20000000-0000-0000-0000-000000000151',5000,10,500,4500,'provider_collects',false,false
+  );
+
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      'BANK-RECEIPT-151'
+    );
+    raise exception 'reused receipt reference was accepted';
+  exception when unique_violation then
+    null;
+  end;
+
+  if (select settled from commission_records where id='60000000-0000-0000-0000-000000000153') then
+    raise exception 'receipt reference collision did not roll back commission settlement';
+  end if;
+end
+$provider_commission_reference_reuse$;
