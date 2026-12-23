@@ -1989,6 +1989,7 @@ $provider_commission_reference_reuse$;
 -- The audit log is append-only: API roles receive no direct table or sequence
 -- privileges, while the server-side service role can only read and append.
 do $financial_audit_privileges$
+declare role_name text;
 begin
   foreach role_name in array array['anon','authenticated'] loop
     if has_table_privilege(role_name,'public.financial_audit_log','SELECT')
