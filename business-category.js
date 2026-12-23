@@ -1,6 +1,8 @@
 'use strict';
 
 async function isActiveBusinessCategory(db, marketplace, businessTypeId) {
+  if (!['shopping', 'services'].includes(marketplace)) return false;
+
   const { data, error } = await db.from('provider_business_types')
     .select('id')
     .eq('id', businessTypeId)
