@@ -62,3 +62,12 @@ test('registration rejects ambiguous registered and custom categories', () => {
   });
   assert.equal(result.success, false);
 });
+
+test('registration rejects string category IDs instead of coercing client input', () => {
+  const result = businessSchema.safeParse({
+    marketplace: 'shopping',
+    name: 'JajiGo Business',
+    business_type_id: '3',
+  });
+  assert.equal(result.success, false);
+});
