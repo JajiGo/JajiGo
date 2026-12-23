@@ -391,6 +391,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       account_name: z.string().trim().min(3).max(100)
     }), req.body);
     const requestedId = String(req.get('x-business-id') || req.body?.business_id || req.query.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
     const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
@@ -801,6 +802,7 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- Wallets (read only; money only moves inside the database functions) ----------
   app.get('/api/wallet', requireAuth, wrap(async (req, res) => {
     const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    if (requestedId) uuid(requestedId);
     let shopQuery = db.from('businesses').select('id').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
     if (requestedId) shopQuery = shopQuery.eq('id', requestedId);
     const { data: shops, error: shopError } = await shopQuery.order('created_at', { ascending: true }).limit(2);
