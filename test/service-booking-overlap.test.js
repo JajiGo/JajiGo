@@ -34,6 +34,8 @@ test('database exclusion conflicts become a retryable HTTP conflict and do not n
 
 test('PostgreSQL snapshots duration and rejects overlapping active bookings per business', () => {
   assert.match(migration, /duration_minutes_snapshot integer/);
+  assert.match(migration, /scheduled_end_at timestamptz/);
+  assert.match(migration, /tstzrange\(scheduled_at, scheduled_end_at, '\[\)'\) with &&/);
   assert.match(migration, /service_duration_required_for_booking/);
   assert.match(migration, /before insert or update/);
   assert.match(migration, /revoke execute on function public\\.set_service_booking_duration_snapshot\\(\\)[\\s\\S]*?from public, anon, authenticated/i);
