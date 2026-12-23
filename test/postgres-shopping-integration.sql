@@ -1881,6 +1881,21 @@ insert into commission_records(
 do $provider_commission_receipt$
 declare result jsonb;
 begin
+  update profiles set is_active=false
+  where id='10000000-0000-0000-0000-000000000099';
+  begin
+    perform public.clear_provider_commissions_atomic(
+      '20000000-0000-0000-0000-000000000151',
+      '10000000-0000-0000-0000-000000000099',
+      'BANK-RECEIPT-INACTIVE'
+    );
+    raise exception 'inactive admin was allowed to clear commission';
+  exception when others then
+    if sqlerrm <> 'commission_clear_forbidden' then raise; end if;
+  end;
+  update profiles set is_active=true
+  where id='10000000-0000-0000-0000-000000000099';
+
   begin
     perform public.clear_provider_commissions_atomic(
       '20000000-0000-0000-0000-000000000151',
