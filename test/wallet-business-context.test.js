@@ -62,10 +62,10 @@ function response() {
 }
 
 const businesses = [
-  { id: 'shop-a', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-01' },
-  { id: 'shop-b', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-02' },
-  { id: 'service-a', owner_id: 'owner-1', marketplace: 'services', created_at: '2026-01-03' },
-  { id: 'other-shop', owner_id: 'owner-2', marketplace: 'shopping', created_at: '2026-01-04' }
+  { id: '10000000-0000-4000-8000-000000000001', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-01' },
+  { id: '10000000-0000-4000-8000-000000000002', owner_id: 'owner-1', marketplace: 'shopping', created_at: '2026-01-02' },
+  { id: '20000000-0000-4000-8000-000000000001', owner_id: 'owner-1', marketplace: 'services', created_at: '2026-01-03' },
+  { id: '30000000-0000-4000-8000-000000000001', owner_id: 'owner-2', marketplace: 'shopping', created_at: '2026-01-04' }
 ];
 
 test('shop wallet requires explicit selection when owner has multiple shopping businesses', async () => {
@@ -83,42 +83,50 @@ test('shop wallet reads only the selected business wallet', async () => {
   const db = makeDb({
     businesses,
     wallet_accounts: [
-      { id: 'former-wallet', owner_id: 'owner-2', business_id: 'shop-a', pending_kobo: 9000, available_kobo: 9000 },
-      { id: 'wallet-a', owner_id: 'owner-1', business_id: 'shop-a', pending_kobo: 100, available_kobo: 200 }
+      { id: 'former-wallet', owner_id: 'owner-2', business_id: '10000000-0000-4000-8000-000000000001', pending_kobo: 9000, available_kobo: 9000 },
+      { id: 'wallet-a', owner_id: 'owner-1', business_id: '10000000-0000-4000-8000-000000000001', pending_kobo: 100, available_kobo: 200 }
     ],
     wallet_transactions: [{ wallet_id: 'wallet-a', kind: 'sale', amount_kobo: 200, created_at: '2026-01-01' }],
     commission_records: [
-      { business_id: 'shop-a', gross_kobo: 200, commission_kobo: 20, mode: 'jajigo_collects', settled: true, voided: false },
-      { business_id: 'shop-a', gross_kobo: 9000, commission_kobo: 900, mode: 'provider_collects', settled: false, voided: true }
+      { business_id: '10000000-0000-4000-8000-000000000001', gross_kobo: 200, commission_kobo: 20, mode: 'jajigo_collects', settled: true, voided: false },
+      { business_id: '10000000-0000-4000-8000-000000000001', gross_kobo: 9000, commission_kobo: 900, mode: 'provider_collects', settled: false, voided: true }
     ],
     platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
   }, calls);
   const route = harness(db).get('GET /api/wallet');
   const res = response();
 
-  await route(request('shop-a'), res);
+  await route(request('10000000-0000-4000-8000-000000000001'), res);
 
   assert.equal(res.body.available_kobo, 200);
   assert.equal(res.body.pending_kobo, 100);
   assert.equal(res.body.total_sales_kobo, 200);
   assert.equal(res.body.commission_paid_kobo, 20);
   assert.equal(res.body.commission_owed_kobo, 0);
-  assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-a'));
+  assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === '10000000-0000-4000-8000-000000000001'));
   assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'owner_id' && value === 'owner-1'));
-  assert.ok(calls.some(([table, column, value]) => table === 'commission_records' && column === 'business_id' && value === 'shop-a'));
-  assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-b'));
+  assert.ok(calls.some(([table, column, value]) => table === 'commission_records' && column === 'business_id' && value === '10000000-0000-4000-8000-000000000001'));
+  assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === '10000000-0000-4000-8000-000000000002'));
 });
 
 test('shop wallet rejects a business owned by someone else', async () => {
   const db = makeDb({ businesses });
   const route = harness(db).get('GET /api/wallet');
-  await assert.rejects(route(request('other-shop'), response()), error => error.status === 403);
+  await assert.rejects(route(request('30000000-0000-4000-8000-000000000001'), response()), error => error.status === 403);
+});
+
+test('shop wallet rejects malformed business IDs with HTTP 400 before querying Supabase', async () => {
+  const calls = [];
+  const db = makeDb({ businesses }, calls);
+  const route = harness(db).get('GET /api/wallet');
+  await assert.rejects(route(request('not-a-uuid'), response()), error => error.status === 400);
+  assert.equal(calls.length, 0, 'malformed IDs must be rejected before database access');
 });
 
 test('shop wallet rejects a services business ID', async () => {
   const db = makeDb({ businesses });
   const route = harness(db).get('GET /api/wallet');
-  await assert.rejects(route(request('service-a'), response()), error => error.status === 403);
+  await assert.rejects(route(request('20000000-0000-4000-8000-000000000001'), response()), error => error.status === 403);
 });
 
 
