@@ -11,6 +11,6 @@ grant select, insert on table public.financial_audit_log to service_role;
 revoke all privileges on sequence public.financial_audit_log_id_seq
   from public, anon, authenticated, service_role;
 
-grant usage, select on sequence public.financial_audit_log_id_seq to service_role;
+grant usage on sequence public.financial_audit_log_id_seq to service_role;
 
 commit;
