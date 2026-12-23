@@ -36,6 +36,7 @@ test('PostgreSQL snapshots duration and rejects overlapping active bookings per 
   assert.match(migration, /duration_minutes_snapshot integer/);
   assert.match(migration, /service_duration_required_for_booking/);
   assert.match(migration, /before insert or update/);
+  assert.match(migration, /revoke execute on function public\\.set_service_booking_duration_snapshot\\(\\)[\\s\\S]*?from public, anon, authenticated/i);
   assert.match(migration, /exclude using gist\s*\(\s*business_id with =/i);
   assert.match(migration, /tstzrange\([\s\S]*?\) with &&/);
   assert.match(migration, /'requested','quoted','accepted','provider_on_the_way','in_progress','scheduled'/);
