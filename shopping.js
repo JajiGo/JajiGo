@@ -274,7 +274,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     image_urls: z.array(z.string().url()).max(6).optional(),
   });
   const PRODUCT_BUCKET = 'product-images', COVER_BUCKET = 'covers';
-  const storagePrefix = (bucket) => \`${SUPABASE_URL}/storage/v1/object/public/\${bucket}/\`;
+  const storagePrefix = (bucket) => SUPABASE_URL + '/storage/v1/object/public/' + bucket + '/';
   function businessImagePath(url, bucket, businessId) {
     try {
       const parsed = new URL(url), base = new URL(storagePrefix(bucket));
