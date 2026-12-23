@@ -12,7 +12,7 @@ test('booking API requires a configured duration and checks the entire working-h
   assert.match(source, /!Number\.isInteger\(durationMinutes\).*?durationMinutes < 5.*?durationMinutes > 1440/s);
   assert.match(source, /endLocal\.day !== l\.day.*?endLocal\.time > h\.end_time/s);
   assert.match(source, /duration_minutes_snapshot/);
-  assert.match(source, /busyStart < end\.getTime\(\) && bookedEnd > t/);
+  assert.match(source, /bookedStart < end\.getTime\(\) && bookedEnd > t/);
   assert.match(source, /duration_minutes, businesses\(id, owner_id/);
   assert.match(source, /service_listings\(title, quote_required, duration_minutes\)/);
 });
