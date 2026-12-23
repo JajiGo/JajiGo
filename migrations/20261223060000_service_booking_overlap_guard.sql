@@ -47,7 +47,7 @@ set search_path = public
 as $booking_duration_snapshot$
 declare service_duration integer;
 begin
-  if tg_op = 'INSERT' or new.service_id is distinct from old.service_id then
+  if tg_op = 'INSERT' then
     if new.service_id is null then
       raise exception 'service_booking_requires_service_id';
     end if;
@@ -64,6 +64,27 @@ begin
     end if;
 
     new.duration_minutes_snapshot := service_duration;
+  elsif new.service_id is distinct from old.service_id then
+    if new.service_id is null then
+      raise exception 'service_booking_requires_service_id';
+    end if;
+
+    select duration_minutes
+      into service_duration
+    from public.service_listings
+    where id = new.service_id;
+
+    if service_duration is null
+       or service_duration < 5
+       or service_duration > 1440 then
+      raise exception 'service_duration_required_for_booking';
+    end if;
+
+    new.duration_minutes_snapshot := service_duration;
+  else
+    -- Preserve the original duration even if a privileged caller attempts
+    -- to rewrite the snapshot independently of the service selection.
+    new.duration_minutes_snapshot := old.duration_minutes_snapshot;
   end if;
 
   return new;
@@ -71,7 +92,7 @@ end
 $booking_duration_snapshot$;
 
 create trigger service_bookings_set_duration_snapshot
-before insert or update of service_id
+before insert or update of service_id, duration_minutes_snapshot
 on public.service_bookings
 for each row
 execute function public.set_service_booking_duration_snapshot();
