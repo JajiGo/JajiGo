@@ -1982,3 +1982,62 @@ begin
   end if;
 end
 $provider_commission_reference_reuse$;
+
+
+\i migrations/20261223210000_harden_financial_audit_log_privileges.sql
+
+-- The audit log is append-only: API roles receive no direct table or sequence
+-- privileges, while the server-side service role can only read and append.
+do $financial_audit_privileges$
+begin
+  foreach role_name in array array['anon','authenticated'] loop
+    if has_table_privilege(role_name,'public.financial_audit_log','SELECT')
+       or has_table_privilege(role_name,'public.financial_audit_log','INSERT')
+       or has_table_privilege(role_name,'public.financial_audit_log','UPDATE')
+       or has_table_privilege(role_name,'public.financial_audit_log','DELETE')
+       or has_table_privilege(role_name,'public.financial_audit_log','TRUNCATE') then
+      raise exception 'API role % retains a financial audit table privilege', role_name;
+    end if;
+    if has_sequence_privilege(role_name,'public.financial_audit_log_id_seq','USAGE')
+       or has_sequence_privilege(role_name,'public.financial_audit_log_id_seq','SELECT') then
+      raise exception 'API role % retains financial audit sequence privileges', role_name;
+    end if;
+  end loop;
+
+  if not has_table_privilege('service_role','public.financial_audit_log','SELECT')
+     or not has_table_privilege('service_role','public.financial_audit_log','INSERT') then
+    raise exception 'service_role lost required audit read/append privileges';
+  end if;
+  if has_table_privilege('service_role','public.financial_audit_log','UPDATE')
+     or has_table_privilege('service_role','public.financial_audit_log','DELETE')
+     or has_table_privilege('service_role','public.financial_audit_log','TRUNCATE') then
+    raise exception 'service_role retains unnecessary audit mutation privileges';
+  end if;
+  if not has_sequence_privilege('service_role','public.financial_audit_log_id_seq','USAGE')
+     or not has_sequence_privilege('service_role','public.financial_audit_log_id_seq','SELECT') then
+    raise exception 'service_role lost required audit sequence privileges';
+  end if;
+end
+$financial_audit_privileges$;
+
+-- The row-level immutability trigger remains effective for the table owner.
+insert into public.financial_audit_log(action,entity,entity_id)
+values ('fixture_test','financial_audit_log','audit-immutable-check');
+do $financial_audit_immutable$
+begin
+  begin
+    update public.financial_audit_log
+      set details = '{"tampered":true}'::jsonb
+      where action='fixture_test';
+    raise exception 'audit UPDATE was not blocked';
+  exception when others then
+    if sqlerrm not like 'Table financial_audit_log is append-only' then raise; end if;
+  end;
+  begin
+    delete from public.financial_audit_log where action='fixture_test';
+    raise exception 'audit DELETE was not blocked';
+  exception when others then
+    if sqlerrm not like 'Table financial_audit_log is append-only' then raise; end if;
+  end;
+end
+$financial_audit_immutable$;
