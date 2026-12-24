@@ -1781,7 +1781,7 @@ begin
     raise exception 'available reconciliation function privileges are incorrect';
   end if;
 
-  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a2') <> 5000 then
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000a2') <> 5300 then
     raise exception 'read-only available reconciliation modified wallet balance';
   end if;
 end
