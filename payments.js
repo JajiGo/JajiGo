@@ -147,7 +147,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   const PAYOUTS_ENABLED = payoutsEnabled === true;
 
   async function paymentMode() {
-    const { data } = await db.from('platform_settings').select('value').eq('key', 'payment_mode_shopping').maybeSingle();
+    const { data, error } = await db.from('platform_settings').select('value').eq('key', 'payment_mode_shopping').maybeSingle();
+    if (error) throw error;
     return data && data.value === 'provider_collects' ? 'provider_collects' : 'jajigo_collects';
   }
   // Confirm with Paystack, then let the database settle it (safe to repeat)
@@ -169,11 +170,12 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
           .eq('reference', reference)
           .eq('status', 'initialized');
         if (currencyError) throw currencyError;
-        await log(null, 'payment_wrong_currency', 'payment_records', reference, {
+        const { error: auditError } = await log(null, 'payment_wrong_currency', 'payment_records', reference, {
           currency: d.currency || null,
           amount: d.amount ?? null,
           requested_amount: d.requested_amount ?? null
         });
+        if (auditError) throw auditError;
         return { status: 'currency_mismatch' };
       }
       // If Paystack adds its fee on top, data.amount is bigger than the order price. The order price we asked for
@@ -185,7 +187,10 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       if (error) throw error;
       return data;
     }
-    if (d.status === 'failed') await db.from('payment_records').update({ status: 'failed' }).eq('reference', reference).eq('status', 'initialized');
+    if (d.status === 'failed') {
+      const { error: failedPaymentError } = await db.from('payment_records').update({ status: 'failed' }).eq('reference', reference).eq('status', 'initialized');
+      if (failedPaymentError) throw failedPaymentError;
+    }
     return { status: d.status };
   }
 
