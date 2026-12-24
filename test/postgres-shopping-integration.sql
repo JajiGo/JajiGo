@@ -148,9 +148,9 @@ $approved_withdrawal_rejection$;
 \i migrations/20261224150000_business_wallet_commission_summary.sql
 
 -- Commission dashboard must not label provider-collected amounts as paid
+-- until the admin settlement transaction marks them settled.
 insert into businesses(id,owner_id,marketplace,name) values
  ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','shopping','Commission Summary Shop');
--- until the admin settlement transaction marks them settled.
 insert into commission_records(business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
 values
  ('20000000-0000-0000-0000-000000000003',1000,10,100,900,'jajigo_collects',false,false),
