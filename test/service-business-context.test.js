@@ -75,3 +75,12 @@ test('provider time proposals are scoped to the selected business and fail on a 
   assert.ok(source.includes("if (proposeError) throw proposeError;"));
   assert.ok(source.includes("if (!proposed) throw fail(409,"));
 });
+
+test('service booking transitions retain customer or selected-business ownership in the final update', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'services.js'), 'utf8');
+  assert.match(source, /const move = async \\(id, from, patch, scope\\) => \\{[\\s\\S]*?scope\\?\\.customer_id[\\s\\S]*?scope\\?\\.business_id[\\s\\S]*?await q\\.select\\('id'\\)\\.maybeSingle\\(\\)/);
+  assert.ok(source.includes("{ business_id: biz.id }"));
+  assert.ok(source.includes("{ customer_id: req.user.id }"));
+  assert.match(source, /\.eq\\('id', x\\.id\\)\.eq\\('customer_id', req\.user\.id\\)\.eq\\('business_id', x\.business_id\\)\.eq\\('status', 'requested'\\)/);
+  assert.match(source, /if \\(error\\) throw error;\\s*if \\(!updated\\) throw fail\\(409,/);
+});
