@@ -35,6 +35,28 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ categories: data });
   }));
 
+  app.get('/api/shopping/shop-types', wrap(async (req, res) => {
+    const [registered, custom] = await Promise.all([
+      db.from('provider_business_types').select('name')
+        .eq('marketplace', 'shopping').eq('is_active', true).order('name'),
+      db.from('businesses').select('custom_type')
+        .eq('marketplace', 'shopping').eq('verification', 'approved')
+        .not('custom_type', 'is', null).order('custom_type').limit(1000),
+    ]);
+    if (registered.error) throw registered.error;
+    if (custom.error) throw custom.error;
+    const names = new Set();
+    (registered.data || []).forEach((row) => {
+      const name = String(row.name || '').trim();
+      if (name) names.add(name);
+    });
+    (custom.data || []).forEach((row) => {
+      const name = String(row.custom_type || '').trim();
+      if (name) names.add(name);
+    });
+    res.json({ shop_types: [...names].sort((a, b) => a.localeCompare(b)) });
+  }));
+
   app.get('/api/shopping/shops', wrap(async (req, res) => {
     const requestedLimit = Number.parseInt(req.query.limit, 10);
     const requestedOffset = Number.parseInt(req.query.offset, 10);
