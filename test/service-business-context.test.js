@@ -67,6 +67,28 @@ test('provider earnings fail closed when the database aggregate fails',async()=>
  const route=setup(db).get('GET /api/provider/earnings');
  await assert.rejects(route(req('service-a'),res()),e=>e.message==='service earnings unavailable');
 });
+test('admin commission owed report uses complete database aggregate and admin scope',async()=>{
+ const calls=[];
+ const rows=[{business_id:'shop-a',name:'Shop A',marketplace:'shopping',phone:'08000000000',owed_kobo:4500,jobs:7}];
+ const db=makeDb({},calls,{data:rows,error:null});
+ const route=setup(db).get('GET /api/admin/commissions-owed');
+ const request=req();
+ request.user.id='admin-1';
+ const out=res();
+ await route(request,out);
+ assert.deepEqual(out.body,{owed:rows});
+ assert.ok(calls.some(call=>call[0]==='rpc'&&call[1]==='get_admin_commission_owed_summary'&&call[2].p_admin==='admin-1'));
+ assert.ok(!calls.some(call=>call[0]==='commission_records'));
+});
+
+test('admin commission owed report fails closed when aggregate read fails',async()=>{
+ const db=makeDb({},[],{data:null,error:{message:'commission report unavailable'}});
+ const route=setup(db).get('GET /api/admin/commissions-owed');
+ const request=req();
+ request.user.id='admin-1';
+ await assert.rejects(route(request,res()),e=>e.message==='commission report unavailable');
+});
+
 test('admin commission clearing uses one atomic database transaction',async()=>{
  const calls=[];
  const db=makeDb({},calls,{data:{ok:true,total_kobo:2500,records:3},error:null});
@@ -132,4 +154,14 @@ test('service earnings summary migration is owner-scoped, complete and read-only
   assert.match(migration, /status::text in \('requested','quoted','accepted','provider_on_the_way','in_progress'\)/);
   assert.match(migration, /and not coalesce\(cr\.voided, false\)/);
   assert.match(migration, /grant execute on function public\.get_service_business_earnings_summary[\s\S]*to service_role/);
+});
+
+test('admin commission owed summary migration authorizes admins and aggregates all eligible rows',()=>{
+ const migration=fs.readFileSync(path.join(__dirname,'..','migrations','20261224163000_admin_commission_owed_summary.sql'),'utf8');
+ assert.match(migration,/create or replace function public\.get_admin_commission_owed_summary/);
+ assert.match(migration,/p\.role::text = 'admin'/);
+ assert.match(migration,/sum\(cr\.commission_kobo\)/);
+ assert.match(migration,/count\(\*\)::bigint/);
+ assert.match(migration,/not coalesce\(cr\.settled,false\)[\s\S]*not coalesce\(cr\.voided,false\)/);
+ assert.match(migration,/grant execute on function public\.get_admin_commission_owed_summary[\s\S]*to service_role/);
 });
