@@ -15,11 +15,12 @@ function makeDb(tables, calls = [], errors = {}) {
         select() { return query; },
         eq(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         is(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
+        in(column, values) { filters.push([column, values]); calls.push([table, column, values]); return query; },
         order() { return query; },
         limit(value) { max = value; return query; },
         maybeSingle() {
           return Promise.resolve({ data: (tables[table] || []).filter(row =>
-            filters.every(([key, value]) => row[key] === value)
+            filters.every(([key, value]) => Array.isArray(value) ? value.includes(row[key]) : row[key] === value)
           )[0] || null, error: errors[table] || null });
         },
         then(resolve, reject) {
@@ -149,4 +150,20 @@ test('customer payment history fails closed when payment records cannot be read'
   });
   const route = harness(db).get('GET /api/wallet/customer');
   await assert.rejects(route(request(), response()), /payment history read failed/);
+});
+
+test('admin withdrawals fail closed when the payout queue cannot be read', async () => {
+  const db = makeDb({}, [], {
+    withdrawal_requests: { message: 'payout queue read failed' }
+  });
+  const route = harness(db).get('GET /api/admin/withdrawals');
+  await assert.rejects(route(request(), response()), /payout queue read failed/);
+});
+
+test('admin payment settings fail closed when settings cannot be read', async () => {
+  const db = makeDb({}, [], {
+    platform_settings: { message: 'payment settings read failed' }
+  });
+  const route = harness(db).get('GET /api/admin/payment-settings');
+  await assert.rejects(route(request(), response()), /payment settings read failed/);
 });
