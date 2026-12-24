@@ -129,3 +129,10 @@ test('provider routes reject a shopping business ID', async () => {
     error => error.status === 403
   );
 });
+
+test('seller order status transitions re-check selected business ownership in the final update', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'shopping.js'), 'utf8');
+  assert.match(source, /\.update\(\{ status: b\.status, cancel_reason: null, updated_at: new Date\(\)\.toISOString\(\) \}\)[\s\S]*?\.eq\('id', o\.id\)\.eq\('business_id', shop\.id\)\.eq\('status', o\.status\)/);
+});
