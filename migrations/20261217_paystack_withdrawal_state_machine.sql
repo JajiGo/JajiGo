@@ -306,6 +306,7 @@ as $function$
 declare
   wr public.withdrawal_requests;
   inserted_count integer;
+  existing_outcome text;
   final_status text := lower(coalesce(p_transfer_status,''));
   released boolean := false;
 begin
@@ -320,7 +321,27 @@ begin
   ) on conflict(event_key) do nothing;
   get diagnostics inserted_count = row_count;
   if inserted_count = 0 then
-    return jsonb_build_object('status','duplicate_event');
+    -- A retried webhook may be re-verified against a newer provider state.
+    -- Reprocess only events previously observed as non-final; terminal,
+    -- mismatched, orphaned, and unknown-state events remain deduplicated/frozen.
+    select outcome into existing_outcome
+    from public.paystack_withdrawal_events
+    where event_key=p_event_key
+    for update;
+
+    if coalesce(existing_outcome,'') not in ('non_final','stale_non_final') then
+      return jsonb_build_object('status','duplicate_event');
+    end if;
+
+    update public.paystack_withdrawal_events
+    set event_type=coalesce(nullif(p_event_type,''),'unknown'),
+        transfer_reference=p_transfer_reference,
+        transfer_status=coalesce(nullif(final_status,''),'unknown'),
+        amount_kobo=p_amount_kobo,
+        currency=p_currency,
+        outcome='received',
+        processed_at=null
+    where event_key=p_event_key;
   end if;
 
   select * into wr
