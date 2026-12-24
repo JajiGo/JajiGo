@@ -126,4 +126,56 @@ end
 $assert_concurrent_payment_refund$;
 SQL
 
+# Retry the losing Paystack reference after the concurrent refund has committed.
+# A retry must return already_settled and leave both the balance and ledger untouched.
+refunded_reference="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select reference from payment_records
+  where reference in ('RACE-SETTLE-A','RACE-SETTLE-B')
+    and status='refunded'
+")"
+if [ -z "$refunded_reference" ]; then
+  echo "Could not identify the refunded duplicate payment for retry" >&2
+  exit 1
+fi
+before_wallet="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select available_kobo from wallet_accounts
+  where id='50000000-0000-0000-0000-000000000301'
+")"
+before_ledger="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select count(*) from wallet_transactions wt
+  join payment_records pr on pr.id=wt.payment_id
+  where pr.reference='$refunded_reference' and wt.kind='refund'
+")"
+before_refunds="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select count(*) from customer_refunds cr
+  join payment_records pr on pr.id=cr.payment_id
+  where pr.reference='$refunded_reference'
+")"
+retry_result="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select public.settle_payment('$refunded_reference',2000,'retry','{}'::jsonb)
+")"
+if ! printf '%s' "$retry_result" | grep -q '"status": "already_settled"'; then
+  printf '%s\n' "$retry_result" >&2
+  echo "Duplicate refund retry did not return already_settled" >&2
+  exit 1
+fi
+after_wallet="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select available_kobo from wallet_accounts
+  where id='50000000-0000-0000-0000-000000000301'
+")"
+after_ledger="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select count(*) from wallet_transactions wt
+  join payment_records pr on pr.id=wt.payment_id
+  where pr.reference='$refunded_reference' and wt.kind='refund'
+")"
+after_refunds="$(psql -X -v ON_ERROR_STOP=1 -qAt -c "
+  select count(*) from customer_refunds cr
+  join payment_records pr on pr.id=cr.payment_id
+  where pr.reference='$refunded_reference'
+")"
+if [ "$after_wallet" != "$before_wallet" ] || [ "$after_ledger" != "$before_ledger" ] || [ "$after_refunds" != "$before_refunds" ]; then
+  echo "Duplicate refund retry changed wallet balance or created duplicate ledger/refund rows" >&2
+  exit 1
+fi
+
 echo 'POSTGRES PAYMENT SETTLEMENT RACE PASSED: one order settlement, one duplicate refund, one seller credit'
