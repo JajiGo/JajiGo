@@ -43,7 +43,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     for (let offset = 0; ; offset += 500) {
       const { data, error } = await db.from('businesses').select('custom_type')
         .eq('marketplace', 'shopping').eq('verification', 'approved')
-        .not('custom_type', 'is', null).order('custom_type').range(offset, offset + 499);
+        .not('custom_type', 'is', null).order('custom_type').order('id', { ascending: true }).range(offset, offset + 499);
       if (error) throw error;
       const page = data || [];
       customRows.push(...page);
@@ -68,7 +68,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(1000000, requestedOffset)) : 0;
     let q = db.from('businesses').select(SHOP_FIELDS, { count: 'exact' })
       .eq('marketplace', 'shopping').eq('verification', 'approved')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false }).order('id', { ascending: true });
     const rawTerm = req.query.q == null ? '' : String(req.query.q).trim();
     const term = rawTerm ? escapeLike(rawTerm).slice(0, 80) : '';
     if (rawTerm && !term) return res.json({ shops: [], pagination: { limit: pageSize, offset, total: 0, has_more: false, next_offset: null } });
