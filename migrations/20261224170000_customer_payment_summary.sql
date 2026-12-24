@@ -33,7 +33,7 @@ begin
       from (
         select amount_kobo,channel,verified_at,order_id,status
         from public.payment_records
-        where customer_id = p_customer and status = 'success'
+        where customer_id = p_customer and status = 'success' and verified_at <= now()
         order by verified_at desc
         limit 20
       ) recent
@@ -42,7 +42,8 @@ begin
   into result
   from public.payment_records pr
   where pr.customer_id = p_customer
-    and pr.status = 'success';
+    and pr.status = 'success'
+    and pr.verified_at <= now();
 
   return result;
 end
