@@ -356,12 +356,15 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.post('/api/admin/commissions/clear', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ business_id: z.string().uuid() }), req.body);
-    const { data } = await db.from('commission_records').update({ settled: true }).eq('business_id', b.business_id).eq('mode', 'provider_collects').eq('settled', false).eq('voided', false).select('commission_kobo');
-    const total = (data || []).reduce((s, x) => s + x.commission_kobo, 0);
-    if (!data || !data.length) throw fail(404, 'Nothing owed');
-    await log(req.user.id, 'commission_cleared', 'businesses', b.business_id, { records: data.length, total_kobo: total });
-    const { data: biz } = await db.from('businesses').select('owner_id').eq('id', b.business_id).single();
-    await notify(biz.owner_id, 'Commission cleared', `JajiGo received ₦${(total / 100).toLocaleString()}. Thank you!`, 'commission');
-    res.json({ ok: true, total_kobo: total });
+    const { data, error } = await db.rpc('clear_service_business_commission', {
+      p_admin: req.user.id,
+      p_business: b.business_id
+    });
+    if (error) {
+      if (/commission_nothing_owed/.test(error.message)) throw fail(404, 'Nothing owed');
+      if (/commission_business_not_found/.test(error.message)) throw fail(404, 'Services business not found');
+      throw error;
+    }
+    res.json(data || { ok: true });
   }));
 };
