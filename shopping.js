@@ -43,37 +43,54 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     let q = db.from('businesses').select(SHOP_FIELDS, { count: 'exact' })
       .eq('marketplace', 'shopping').eq('verification', 'approved')
       .order('created_at', { ascending: false });
-    const term = req.query.q ? escapeLike(String(req.query.q)).slice(0, 80) : '';
+    const rawTerm = req.query.q == null ? '' : String(req.query.q).trim();
+    const term = rawTerm ? escapeLike(rawTerm).slice(0, 80) : '';
+    if (rawTerm && !term) return res.json({ shops: [], pagination: { limit: pageSize, offset, total: 0, has_more: false, next_offset: null } });
     if (term) q = q.or(`name.ilike.%${term}%,address.ilike.%${term}%,custom_type.ilike.%${term}%`);
     if (req.query.morning_rush === 'true') q = q.eq('morning_rush_approved', true);
     const { data, count, error } = await q.range(offset, offset + pageSize - 1);
     if (error) throw error;
     const shops = data || [];
+    const hasMore = shops.length === pageSize && (count == null || offset + shops.length < count);
     res.json({
       shops,
       pagination: {
         limit: pageSize,
         offset,
         total: Number.isFinite(count) ? count : null,
-        has_more: shops.length === pageSize && (count == null || offset + shops.length < count),
-        next_offset: shops.length === pageSize ? offset + shops.length : null,
+        has_more: hasMore,
+        next_offset: hasMore ? offset + shops.length : null,
       },
     });
   }));
 
   app.get('/api/shopping/shops/:id', wrap(async (req, res) => {
-    const { data: shop } = await db.from('businesses').select(SHOP_FIELDS).eq('id', req.params.id).eq('marketplace', 'shopping').eq('verification', 'approved').maybeSingle();
+    const { data: shop, error: shopError } = await db.from('businesses').select(SHOP_FIELDS).eq('id', req.params.id).eq('marketplace', 'shopping').eq('verification', 'approved').maybeSingle();
+    if (shopError) throw shopError;
     if (!shop) return res.status(404).json({ error: 'Shop not found' });
     const [pr, rr, sr] = await Promise.all([
       db.from('products').select(PRODUCT_FIELDS).eq('business_id', shop.id).eq('is_available', true).eq('is_approved', true).order('created_at', { ascending: false }),
       db.from('reviews').select('id, rating, comment, created_at, profiles(full_name), shop_review_photos(image_url), shop_review_replies(body, businesses(name))').eq('business_id', shop.id).eq('status', 'visible').order('created_at', { ascending: false }).limit(30),
       db.from('order_items').select('quantity, product_id, orders!inner(business_id, status)').eq('orders.business_id', shop.id).in('orders.status', ['delivered', 'completed']).not('product_id', 'is', null),
     ]);
+    if (pr.error) throw pr.error;
+    if (rr.error) throw rr.error;
+    if (sr.error) throw sr.error;
     const products = pr.data || [], reviews = rr.data || [], soldRows = sr.data || [], sales = {};
     soldRows.forEach((x) => { if (x.product_id) sales[x.product_id] = (sales[x.product_id] || 0) + Number(x.quantity || 0); });
     const bestIds = Object.entries(sales).sort((a,b) => b[1]-a[1]).slice(0,6);
     const best = products.filter(p => bestIds.some(([id]) => id === p.id)).sort((a,b) => (sales[b.id]||0)-(sales[a.id]||0)).map(p => ({ ...p, sold_count: sales[p.id], final_price_kobo: finalPrice(p) }));
-    const count = reviews.length, average = count ? Math.round(reviews.reduce((n,r)=>n+Number(r.rating||0),0)/count*10)/10 : 0;
+    let ratingCount = 0, ratingSum = 0;
+    for (let offset = 0; ; offset += 500) {
+      const { data, count, error } = await db.from('reviews').select('rating', { count: 'exact' })
+        .eq('business_id', shop.id).eq('status', 'visible').range(offset, offset + 499);
+      if (error) throw error;
+      const page = data || [];
+      ratingCount += page.length;
+      ratingSum += page.reduce((sum, review) => sum + Number(review.rating || 0), 0);
+      if (page.length < 500 || (Number.isFinite(count) && offset + page.length >= count)) break;
+    }
+    const count = ratingCount, average = count ? Math.round(ratingSum / count * 10) / 10 : 0;
     const type = shop.custom_type || (Array.isArray(shop.provider_business_types) ? shop.provider_business_types[0]?.name : shop.provider_business_types?.name) || 'Local shop';
     res.json({ shop: { ...shop, business_type: type }, products: products.map(p => ({ ...p, final_price_kobo: finalPrice(p) })), best_sellers: best, shop_reviews: { summary: { count, average }, reviews: reviews.map(r => { const reply = Array.isArray(r.shop_review_replies) ? r.shop_review_replies[0] : r.shop_review_replies; return { id:r.id, rating:r.rating, comment:r.comment, created_at:r.created_at, customer_name:(r.profiles?.full_name||'Customer').trim().split(/\s+/)[0], photos:r.shop_review_photos||[], reply:reply?{body:reply.body,shop:reply.businesses?.name}:null }; }) } });
   }));
