@@ -35,6 +35,6 @@ test('future public RPC functions require explicit API-role execute grants', () 
   }
   assert.equal(
     (migration.match(/revoke execute on functions from public, anon, authenticated/g) || []).length,
-    2
+    3
   );
 });
