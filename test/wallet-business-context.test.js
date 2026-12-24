@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const payments = require('../payments');
 
-function makeDb(tables, calls = []) {
+function makeDb(tables, calls = [], errors = {}) {
   return {
     from(table) {
       const filters = [];
@@ -20,13 +20,13 @@ function makeDb(tables, calls = []) {
         maybeSingle() {
           return Promise.resolve({ data: (tables[table] || []).filter(row =>
             filters.every(([key, value]) => row[key] === value)
-          )[0] || null, error: null });
+          )[0] || null, error: errors[table] || null });
         },
         then(resolve, reject) {
           const data = (tables[table] || []).filter(row =>
             filters.every(([key, value]) => row[key] === value)
           ).slice(0, max);
-          return Promise.resolve({ data, error: null }).then(resolve, reject);
+          return Promise.resolve({ data, error: errors[table] || null }).then(resolve, reject);
         }
       };
       return query;
@@ -133,4 +133,12 @@ test('multi-business earnings release is pinned to the current business owner wa
   assert.match(definition, /current_business_wallet_not_found/);
   assert.match(definition, /pending_kobo >= cr\.net_kobo/);
   assert.match(definition, /business_pending_balance_insufficient/);
+});
+
+test('shop wallet fails closed when the selected wallet balance cannot be read', async () => {
+  const db = makeDb({ businesses: [businesses[0]] }, [], {
+    wallet_accounts: { message: 'wallet read failed' }
+  });
+  const route = harness(db).get('GET /api/wallet');
+  await assert.rejects(route(request('shop-a'), response()), /wallet read failed/);
 });
