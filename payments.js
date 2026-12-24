@@ -799,14 +799,12 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.put('/api/admin/payment-settings', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ mode: z.enum(['jajigo_collects', 'provider_collects']), commission_percent: z.number().min(0).max(50) }), req.body);
-    const now = new Date().toISOString();
-    const { error: settingsWriteError } = await db.from('platform_settings').upsert(
-      [{ key: 'payment_mode_shopping', value: b.mode, updated_at: now }, { key: 'commission_percent_shopping', value: b.commission_percent, updated_at: now }],
-      { onConflict: 'key' }
-    );
-    if (settingsWriteError) throw settingsWriteError;
-    const { error: auditError } = await log(req.user.id, 'payment_settings_changed', 'platform_settings', 'shopping', b);
-    if (auditError) throw auditError;
+    const { error } = await db.rpc('update_shopping_payment_settings', {
+      p_admin: req.user.id,
+      p_mode: b.mode,
+      p_commission_percent: b.commission_percent
+    });
+    if (error) throw error;
     res.json({ ok: true });
   }));
 };
