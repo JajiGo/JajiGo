@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const services = require('../services');
 
-function makeDb(tables, calls = []) {
+function makeDb(tables, calls = [], rpcResult = { data: [], error: null }) {
   return {
     from(table) {
       const filters = []; let max = Infinity;
@@ -19,7 +19,8 @@ function makeDb(tables, calls = []) {
         then(resolve,reject) { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,max),error:null}).then(resolve,reject); }
       };
       return q;
-    }
+    },
+    async rpc(name, args) { calls.push(['rpc', name, args]); return rpcResult; }
   };
 }
 function setup(db) {
@@ -47,22 +48,24 @@ test('provider dashboard requires explicit service business selection',async()=>
 });
 test('provider earnings include only the selected service business',async()=>{
  const calls=[];
- const db=makeDb({
-  businesses,
-  commission_records:[
-   {business_id:'service-a',gross_kobo:1000,commission_kobo:100,settled:false,voided:false,booking_id:'bk-a'},
-   {business_id:'service-b',gross_kobo:9000,commission_kobo:900,settled:false,voided:false,booking_id:'bk-b'},
-   {business_id:'shop-a',gross_kobo:5000,commission_kobo:500,settled:false,voided:false,booking_id:null}
-  ],
-  service_bookings:[{business_id:'service-a',status:'completed'},{business_id:'service-b',status:'requested'}]
- },calls);
+ const db=makeDb({businesses},calls,{
+  data:[{jobs_completed:1,jobs_open:0,total_earned_kobo:1000,commission_owed_kobo:100,commission_cleared_kobo:0}],
+  error:null
+ });
  const route=setup(db).get('GET /api/provider/earnings'), out=res();
  await route(req('service-a'),out);
  assert.equal(out.body.total_earned_kobo,1000);
  assert.equal(out.body.commission_owed_kobo,100);
  assert.equal(out.body.jobs_completed,1);
- assert.ok(calls.some(([t,k,v])=>t==='commission_records'&&k==='business_id'&&v==='service-a'));
- assert.ok(calls.some(([t,k,v])=>t==='service_bookings'&&k==='business_id'&&v==='service-a'));
+ assert.equal(out.body.commission_cleared_kobo,0);
+ assert.ok(calls.some(call=>call[0]==='rpc'&&call[1]==='get_service_business_earnings_summary'&&call[2].p_owner==='owner-1'&&call[2].p_business==='service-a'));
+ assert.ok(!calls.some(call=>call[0]==='commission_records'||call[0]==='service_bookings'));
+});
+
+test('provider earnings fail closed when the database aggregate fails',async()=>{
+ const db=makeDb({businesses},[],{data:null,error:{message:'service earnings unavailable'}});
+ const route=setup(db).get('GET /api/provider/earnings');
+ await assert.rejects(route(req('service-a'),res()),e=>e.message==='service earnings unavailable');
 });
 test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
