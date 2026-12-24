@@ -343,3 +343,18 @@ create table public.service_bookings (
   business_id uuid not null,
   status text not null
 );
+
+
+-- Mirror Supabase's server-side service_role grants before the API-role
+-- revocation migration runs. This role is the only application data client.
+do $service_role_fixture_grants$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname='public' loop
+    execute format('grant all privileges on table public.%I to service_role',t);
+  end loop;
+  for t in select sequence_name from information_schema.sequences where sequence_schema='public' loop
+    execute format('grant all privileges on sequence public.%I to service_role',t);
+  end loop;
+end
+$service_role_fixture_grants$;
