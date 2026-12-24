@@ -35,7 +35,7 @@ test('shop type catalog combines all active registered and approved custom types
   await route({ query: {} }, out);
   assert.deepEqual(out.body.shop_types, ['Barber', 'Food', 'Generator repair']);
   assert.deepEqual(calls.map(x => x.table).sort(), ['businesses', 'provider_business_types']);
-  assert.ok(calls.some(x => x.table === 'provider_business_types' && x.filters.includesEqual('marketplace', 'shopping')));
+  assert.ok(calls.some(x => x.table === 'provider_business_types' && x.filters.some(f => f[0] === 'eq' && f[1] === 'marketplace' && f[2] === 'shopping')));
   assert.ok(calls.some(x => x.table === 'businesses' && x.filters.some(f => f[0] === 'eq' && f[1] === 'verification' && f[2] === 'approved')));
 });
 
