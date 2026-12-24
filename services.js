@@ -213,7 +213,12 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
         if (x.status !== 'requested') throw fail(400, 'You can only suggest a time on a new request.');
         if (!b.scheduled_at) throw fail(400, 'Choose the time to suggest.');
         await checkSlot(biz.id, b.scheduled_at);
-        await db.from('service_bookings').update({ proposed_at: b.scheduled_at, provider_note: b.note || null }).eq('id', x.id).eq('status', 'requested');
+        const { data: proposed, error: proposeError } = await db.from('service_bookings')
+          .update({ proposed_at: b.scheduled_at, provider_note: b.note || null })
+          .eq('id', x.id).eq('business_id', biz.id).eq('status', 'requested')
+          .select('id').maybeSingle();
+        if (proposeError) throw proposeError;
+        if (!proposed) throw fail(409, 'Booking status changed. Refresh and try again.');
         await tell('The provider suggested another time', 'Open the booking to accept it.'); break;
       case 'cancel':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Only confirmed bookings can be cancelled.');
