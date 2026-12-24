@@ -141,7 +141,7 @@ test('shop wallet fails closed when the selected wallet balance cannot be read',
     wallet_accounts: { message: 'wallet read failed' }
   });
   const route = harness(db).get('GET /api/wallet');
-  await assert.rejects(route(request('shop-a'), response()), /wallet read failed/);
+  await assert.rejects(route(request('shop-a'), response()), error => error.message === 'wallet read failed');
 });
 
 test('customer payment history fails closed when payment records cannot be read', async () => {
@@ -149,7 +149,7 @@ test('customer payment history fails closed when payment records cannot be read'
     payment_records: { message: 'payment history read failed' }
   });
   const route = harness(db).get('GET /api/wallet/customer');
-  await assert.rejects(route(request(), response()), /payment history read failed/);
+  await assert.rejects(route(request(), response()), error => error.message === 'payment history read failed');
 });
 
 test('admin withdrawals fail closed when the payout queue cannot be read', async () => {
@@ -157,7 +157,7 @@ test('admin withdrawals fail closed when the payout queue cannot be read', async
     withdrawal_requests: { message: 'payout queue read failed' }
   });
   const route = harness(db).get('GET /api/admin/withdrawals');
-  await assert.rejects(route(request(), response()), /payout queue read failed/);
+  await assert.rejects(route(request(), response()), error => error.message === 'payout queue read failed');
 });
 
 test('admin payment settings fail closed when settings cannot be read', async () => {
@@ -165,5 +165,5 @@ test('admin payment settings fail closed when settings cannot be read', async ()
     platform_settings: { message: 'payment settings read failed' }
   });
   const route = harness(db).get('GET /api/admin/payment-settings');
-  await assert.rejects(route(request(), response()), /payment settings read failed/);
+  await assert.rejects(route(request(), response()), error => error.message === 'payment settings read failed');
 });
