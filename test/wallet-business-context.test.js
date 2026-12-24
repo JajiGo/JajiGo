@@ -329,6 +329,6 @@ test('shop commission summary distinguishes collected commissions from provider 
     path.join(__dirname, '..', 'migrations', '20261224150000_business_wallet_commission_summary.sql'),
     'utf8'
   ).toLowerCase();
-  assert.match(migration, /mode::text = 'jajigo_collects'[\\s\\S]*?or \\(cr\\.mode::text = 'provider_collects' and coalesce\\(cr\\.settled, false\\)\\)/);
-  assert.match(migration, /mode::text = 'provider_collects'[\\s\\S]*?not coalesce\\(cr\\.settled, false\\)/);
+  assert.match(migration, /mode::text = 'jajigo_collects'[\s\\S]*?or \(cr\\.mode::text = 'provider_collects' and coalesce\(cr\\.settled, false\)\)/);
+  assert.match(migration, /mode::text = 'provider_collects'[\s\\S]*?not coalesce\(cr\\.settled, false\)/);
 });
