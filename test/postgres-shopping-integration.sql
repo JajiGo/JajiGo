@@ -1923,9 +1923,9 @@ begin
   );
   if result.jobs_completed <> 1
      or result.jobs_open <> 2
-     or result.total_earned_kobo <> 19000
+     or result.total_earned_kobo <> 11000
      or result.commission_owed_kobo <> 700
-     or result.commission_cleared_kobo <> 300 then
+     or result.commission_cleared_kobo <> 0 then
     raise exception 'service business earnings summary is incorrect: %',row_to_json(result);
   end if;
 
@@ -1956,6 +1956,10 @@ on conflict(id) do nothing;
 insert into businesses(id,owner_id,marketplace,name) values
  ('20000000-0000-0000-0000-0000000000a5',
   '10000000-0000-0000-0000-0000000000a5','services','Commission Clear Shop');
+insert into service_bookings(id,business_id,status) values
+ ('90000000-0000-0000-0000-0000000000b4','20000000-0000-0000-0000-0000000000a5','completed'),
+ ('90000000-0000-0000-0000-0000000000b5','20000000-0000-0000-0000-0000000000a5','requested'),
+ ('90000000-0000-0000-0000-0000000000b6','20000000-0000-0000-0000-0000000000a5','completed');
 insert into commission_records(
   id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,booking_id
 ) values
@@ -1974,16 +1978,18 @@ begin
     '20000000-0000-0000-0000-0000000000a5'
   );
   if result->>'ok' <> 'true'
-     or (result->>'total_kobo')::bigint <> 1000
-     or (result->>'records')::bigint <> 2 then
+     or (result->>'total_kobo')::bigint <> 700
+     or (result->>'records')::bigint <> 1 then
     raise exception 'commission clear returned incorrect totals: %',result;
   end if;
   if (select count(*) from commission_records
       where business_id='20000000-0000-0000-0000-0000000000a5'
-        and settled=true and not voided) <> 2 then
-    raise exception 'commission clear did not settle exactly the eligible rows';
+        and settled=true and not voided) <> 1 then
+    raise exception 'commission clear settled an unfinished booking or missed a completed booking';
   end if;
   if (select count(*) from commission_records
+      where id='70000000-0000-0000-0000-0000000000b5' and not settled and not voided) <> 1
+     or (select count(*) from commission_records
       where id='70000000-0000-0000-0000-0000000000b6' and not settled and voided) <> 1 then
     raise exception 'commission clear changed a voided commission record';
   end if;
