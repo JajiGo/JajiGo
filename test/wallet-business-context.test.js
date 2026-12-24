@@ -324,3 +324,11 @@ test('customer payment summary migration uses Nigeria calendar boundaries and al
   assert.match(migration, /order by verified_at desc[\s\S]*limit 20/);
   assert.match(migration, /grant execute on function public\.get_customer_payment_summary[\s\S]*to service_role/);
 });
+test('shop commission summary distinguishes collected commissions from provider amounts still owed', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261224150000_business_wallet_commission_summary.sql'),
+    'utf8'
+  ).toLowerCase();
+  assert.match(migration, /mode::text = 'jajigo_collects'[\\s\\S]*?or \\(cr\\.mode::text = 'provider_collects' and coalesce\\(cr\\.settled, false\\)\\)/);
+  assert.match(migration, /mode::text = 'provider_collects'[\\s\\S]*?not coalesce\\(cr\\.settled, false\\)/);
+});
