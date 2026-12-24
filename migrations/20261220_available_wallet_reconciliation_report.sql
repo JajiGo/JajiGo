@@ -45,6 +45,8 @@ begin
             coalesce(wt.note, '') ilike '%withdrawal rejected%'
             or coalesce(wt.note, '') ilike '%Paystack rejected transfer%'
             or coalesce(wt.note, '') ilike '%bank transfer could not be completed%'
+            or coalesce(wt.note, '') ilike '%Paystack withdrawal failed%'
+            or coalesce(wt.note, '') ilike '%Paystack withdrawal reversed%'
           )
         )
       ), 0)::bigint as ledger_available_kobo,
@@ -63,6 +65,8 @@ begin
             or coalesce(wt.note, '') ilike '%order cancelled%'
             or coalesce(wt.note, '') ilike '%cancelled and refunded%'
             or coalesce(wt.note, '') ilike '%order refunded%'
+            or coalesce(wt.note, '') ilike '%Paystack withdrawal failed%'
+            or coalesce(wt.note, '') ilike '%Paystack withdrawal reversed%'
           )
         or wt.kind not in (
           'earning_pending', 'earning_released', 'withdrawal',
