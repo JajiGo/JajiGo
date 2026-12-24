@@ -172,3 +172,13 @@ test('service earnings summary only reports provider-collected commissions as ow
  assert.match(migration,/commission_kobo\) filter \([\s\S]*where cr\.mode::text = 'provider_collects'[\s\S]*and coalesce\(cr\.settled, false\)/);
  assert.match(migration,/sum\(cr\.gross_kobo\)/);
 });
+
+
+test('Services commission earnings and clearing require a completed linked booking', () => {
+  const earnings = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261224153000_service_business_earnings_summary.sql'), 'utf8');
+  const clearing = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261224160000_atomic_service_commission_clear.sql'), 'utf8');
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'migrations', '20261224163000_admin_commission_owed_summary.sql'), 'utf8');
+  assert.match(earnings, /join public\\.service_bookings sb[\\s\\S]*sb\\.business_id = cr\\.business_id[\\s\\S]*sb\\.status::text = 'completed'/);
+  assert.match(clearing, /from public\\.service_bookings sb[\\s\\S]*sb\\.status::text = 'completed'/);
+  assert.match(admin, /b\\.marketplace::text <> 'services'[\\s\\S]*sb\\.status::text = 'completed'/);
+});
