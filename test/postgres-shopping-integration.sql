@@ -1014,6 +1014,56 @@ begin
 end
 $success_event$;
 
+-- A retried non-final webhook can recover when Paystack verification has advanced.
+-- Terminal events remain deduplicated, but a prior pending observation must not
+-- permanently block a later verified success carried by the same webhook retry.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000008',
+  '50000000-0000-0000-0000-000000000004',
+  5000,'Test Bank','044','0123456789','Test Account'
+);
+
+do $retried_non_final_event$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000008',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_retry_000008','RCP_test_retry',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('9',64),'transfer.pending','jajigo_wd_retry_000008','pending',
+    5000,'NGN','RCP_test_retry','0123456789','044',null,null
+  );
+  if result->>'status' <> 'non_final' then
+    raise exception 'initial pending webhook was not recorded: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('9',64),'transfer.pending','jajigo_wd_retry_000008','success',
+    5000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'retried webhook did not apply newer verified success: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('9',64),'transfer.pending','jajigo_wd_retry_000008','success',
+    5000,'NGN','RCP_test_retry','0123456789','044','TRF_test_retry',null
+  );
+  if result->>'status' <> 'duplicate_event' then
+    raise exception 'terminal webhook retry was not deduplicated: %',result;
+  end if;
+
+  if (select status from withdrawal_requests
+      where id='81000000-0000-0000-0000-000000000008') <> 'paid' then
+    raise exception 'retried webhook did not mark payout paid';
+  end if;
+end
+$retried_non_final_event$;
+
 -- A verified failure returns a reservation once, even if another final event arrives.
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
