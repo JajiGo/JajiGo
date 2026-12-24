@@ -73,7 +73,7 @@ test('admin commission clearing uses one atomic database transaction',async()=>{
  const route=setup(db).get('POST /api/admin/commissions/clear');
  const request=req();
  request.user.id='admin-1';
- request.body={business_id:'20000000-0000-0000-0000-000000000001'};
+ request.body={business_id:'20000000-0000-4000-8000-000000000001'};
  const out=res();
  await route(request,out);
  assert.deepEqual(out.body,{ok:true,total_kobo:2500,records:3});
@@ -85,7 +85,7 @@ test('admin commission clearing fails closed when the database transaction fails
  const route=setup(db).get('POST /api/admin/commissions/clear');
  const request=req();
  request.user.id='admin-1';
- request.body={business_id:'20000000-0000-0000-0000-000000000001'};
+ request.body={business_id:'20000000-0000-4000-8000-000000000001'};
  await assert.rejects(route(request,res()),e=>e.message==='audit insert failed');
 });
 
