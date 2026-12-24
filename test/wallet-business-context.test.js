@@ -35,7 +35,7 @@ function makeDb(tables, calls = [], errors = {}) {
       };
       return query;
     },
-    rpc(name, args) { calls.push(['rpc', name, args]); return Promise.resolve({ data: 'withdrawal-1', error: null }); }
+    rpc(name, args) { calls.push(['rpc', name, args]); return Promise.resolve({ data: 'withdrawal-1', error: errors[name] || null }); }
   };
 }
 
@@ -171,26 +171,49 @@ test('admin payment settings fail closed when settings cannot be read', async ()
   await assert.rejects(route(request(), response()), error => error.message === 'payment settings read failed');
 });
 
-test('admin payment settings reject a failed settings write', async () => {
-  const db = makeDb({}, [], {
-    platform_settings: { message: 'payment settings write failed' }
-  });
+test('admin payment settings are written through one atomic audited RPC', async () => {
+  const calls = [];
+  const db = makeDb({}, calls);
   const route = harness(db).get('PUT /api/admin/payment-settings');
-  await assert.rejects(
-    route(request('', { mode: 'jajigo_collects', commission_percent: 10 }), response()),
-    error => error.message === 'payment settings write failed'
-  );
+  const res = response();
+
+  await route(request('', { mode: 'provider_collects', commission_percent: 12 }), res);
+
+  assert.deepEqual(res.body, { ok: true });
+  const rpc = calls.find(call => call[0] === 'rpc' && call[1] === 'update_shopping_payment_settings');
+  assert.ok(rpc, 'settings update must use the atomic database function');
+  assert.deepEqual(rpc[2], {
+    p_admin: 'owner-1',
+    p_mode: 'provider_collects',
+    p_commission_percent: 12
+  });
+  assert.equal(calls.some(call => call[0] === 'platform_settings' && call[1] === 'upsert'), false);
+  assert.equal(calls.some(call => call[0] === 'financial_audit_log' && call[1] === 'insert'), false);
 });
 
-test('admin payment settings reject a failed financial audit write', async () => {
+test('admin payment settings reject an atomic settings-and-audit RPC failure', async () => {
   const db = makeDb({}, [], {
-    financial_audit_log: { message: 'financial audit write failed' }
+    update_shopping_payment_settings: { message: 'atomic payment settings transaction failed' }
   });
   const route = harness(db).get('PUT /api/admin/payment-settings');
   await assert.rejects(
     route(request('', { mode: 'provider_collects', commission_percent: 12 }), response()),
-    error => error.message === 'financial audit write failed'
+    error => error.message === 'atomic payment settings transaction failed'
   );
+});
+
+test('atomic payment settings migration validates admin and restricts RPC execution', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261224143500_atomic_shopping_payment_settings.sql'),
+    'utf8'
+  ).toLowerCase();
+  assert.match(migration, /create or replace function public\.update_shopping_payment_settings/);
+  assert.match(migration, /from public\.profiles/);
+  assert.match(migration, /actor_role is distinct from 'admin'/);
+  assert.match(migration, /insert into public\.platform_settings/);
+  assert.match(migration, /insert into public\.financial_audit_log/);
+  assert.match(migration, /revoke all on function public\.update_shopping_payment_settings/);
+  assert.match(migration, /grant execute on function public\.update_shopping_payment_settings/);
 });
 
 test('payment mode fails closed when its setting cannot be read', async () => {
