@@ -1624,7 +1624,6 @@ begin
 end
 $current_role_helper_acl$;
 
-\echo 'POSTGRES SHOPPING AND PAYOUT MIGRATION INTEGRATION TESTS PASSED'
 
 -- Available-wallet reconciliation: classified ledger totals, ambiguous adjustments,
 -- owner isolation, ACLs and read-only behavior.
@@ -1741,3 +1740,5 @@ begin
   end if;
 end
 $business_wallet_commission_summary$;
+
+\echo 'POSTGRES SHOPPING, PAYOUT AND WALLET MIGRATION INTEGRATION TESTS PASSED'
