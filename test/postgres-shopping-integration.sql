@@ -1857,7 +1857,11 @@ insert into commission_records(
  ('70000000-0000-0000-0000-0000000000a7',
   '20000000-0000-0000-0000-0000000000a4',3000,10,300,2700,'provider_collects',true,false,'90000000-0000-0000-0000-0000000000a2'),
  ('70000000-0000-0000-0000-0000000000a8',
-  '20000000-0000-0000-0000-0000000000a4',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000a3');
+  '20000000-0000-0000-0000-0000000000a4',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000a3'),
+ ('70000000-0000-0000-0000-0000000000a9',
+  '20000000-0000-0000-0000-0000000000a4',4000,10,400,3600,'jajigo_collects',false,false,'90000000-0000-0000-0000-0000000000a1'),
+ ('70000000-0000-0000-0000-0000000000aa',
+  '20000000-0000-0000-0000-0000000000a4',5000,10,500,4500,'jajigo_collects',true,false,'90000000-0000-0000-0000-0000000000a2');
 
 do $service_business_earnings_summary$
 declare result record;
@@ -1869,7 +1873,7 @@ begin
   );
   if result.jobs_completed <> 1
      or result.jobs_open <> 2
-     or result.total_earned_kobo <> 10000
+     or result.total_earned_kobo <> 19000
      or result.commission_owed_kobo <> 700
      or result.commission_cleared_kobo <> 300 then
     raise exception 'service business earnings summary is incorrect: %',row_to_json(result);
