@@ -239,7 +239,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
       }
       if (!cancelled?.id) throw fail(409, 'Order status changed. Refresh and try again.');
     } else {
-      const { data: updated, error } = await db.from('orders').update({ status: b.status, cancel_reason: null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('status', o.status).select('id').maybeSingle();
+      const { data: updated, error } = await db.from('orders').update({ status: b.status, cancel_reason: null, updated_at: new Date().toISOString() }).eq('id', o.id).eq('business_id', shop.id).eq('status', o.status).select('id').maybeSingle();
       if (error) throw error;
       if (!updated) throw fail(409, 'Order status changed. Refresh and try again.');
     }
