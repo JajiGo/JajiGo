@@ -35,7 +35,12 @@ function makeDb(tables, calls = [], errors = {}) {
       };
       return query;
     },
-    rpc(name, args) { calls.push(['rpc', name, args]); return Promise.resolve({ data: 'withdrawal-1', error: errors[name] || null }); }
+    rpc(name, args) {
+      calls.push(['rpc', name, args]);
+      const result = errors[name];
+      if (result && (Object.prototype.hasOwnProperty.call(result, 'data') || Object.prototype.hasOwnProperty.call(result, 'error'))) return Promise.resolve(result);
+      return Promise.resolve({ data: 'withdrawal-1', error: result || null });
+    }
   };
 }
 
@@ -106,6 +111,43 @@ test('shop wallet reads only the selected business wallet', async () => {
   assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'owner_id' && value === 'owner-1'));
   assert.ok(calls.some(([table, column, value]) => table === 'commission_records' && column === 'business_id' && value === 'shop-a'));
   assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-b'));
+});
+
+test('shop wallet commission totals come from a complete owner-scoped database aggregate', async () => {
+  const calls = [];
+  const db = makeDb({
+    businesses,
+    wallet_accounts: [{ id: 'wallet-a', owner_id: 'owner-1', business_id: 'shop-a', pending_kobo: 100, available_kobo: 200 }],
+    platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
+  }, calls, {
+    get_business_wallet_commission_summary: {
+      data: [{ total_sales_kobo: 2500000, commission_paid_kobo: 250000, commission_owed_kobo: 12000 }],
+      error: null
+    }
+  });
+  const route = harness(db).get('GET /api/wallet');
+  const res = response();
+
+  await route(request('shop-a'), res);
+
+  assert.equal(res.body.total_sales_kobo, 2500000);
+  assert.equal(res.body.commission_paid_kobo, 250000);
+  assert.equal(res.body.commission_owed_kobo, 12000);
+  assert.ok(calls.some(call => call[0] === 'rpc' && call[1] === 'get_business_wallet_commission_summary' &&
+    call[2].p_owner === 'owner-1' && call[2].p_business === 'shop-a'));
+  assert.ok(!calls.some(call => call[0] === 'commission_records'));
+});
+
+test('shop wallet fails closed when complete commission totals cannot be read', async () => {
+  const db = makeDb({
+    businesses,
+    wallet_accounts: [{ id: 'wallet-a', owner_id: 'owner-1', business_id: 'shop-a', pending_kobo: 100, available_kobo: 200 }],
+    platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
+  }, [], {
+    get_business_wallet_commission_summary: { message: 'commission summary unavailable' }
+  });
+  const route = harness(db).get('GET /api/wallet');
+  await assert.rejects(route(request('shop-a'), response()), error => error.message === 'commission summary unavailable');
 });
 
 test('shop wallet rejects a business owned by someone else', async () => {
