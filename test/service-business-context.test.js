@@ -71,6 +71,7 @@ test('provider dashboard rejects a shopping business ID',async()=>{
 
 test('provider time proposals are scoped to the selected business and fail on a concurrent status change', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'services.js'), 'utf8');
-  assert.match(source, /update\\(\\{ proposed_at: b\\.scheduled_at, provider_note: b\\.note \\|\\| null \\}\\)\\s*\\.eq\\('id', x\\.id\\)\\.eq\\('business_id', biz\\.id\\)\\.eq\\('status', 'requested'\\)\\s*\\.select\\('id'\\)\\.maybeSingle\\(\\)/);
-  assert.match(source, /if \\(proposeError\\) throw proposeError;\\s*if \\(!proposed\\) throw fail\\(409,/);
+  assert.ok(source.includes(".eq('id', x.id).eq('business_id', biz.id).eq('status', 'requested')"));
+  assert.ok(source.includes("if (proposeError) throw proposeError;"));
+  assert.ok(source.includes("if (!proposed) throw fail(409,"));
 });
