@@ -120,8 +120,11 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (!data) throw fail(404, 'Booking not found');
     return data;
   }
-  const move = async (id, from, patch) => {
-    const { data, error } = await db.from('service_bookings').update(patch).eq('id', id).eq('status', from).select('id').maybeSingle();
+  const move = async (id, from, patch, scope) => {
+    let q = db.from('service_bookings').update(patch).eq('id', id).eq('status', from);
+    if (scope?.customer_id) q = q.eq('customer_id', scope.customer_id);
+    if (scope?.business_id) q = q.eq('business_id', scope.business_id);
+    const { data, error } = await q.select('id').maybeSingle();
     if (error) throw fail(400, 'That step is not allowed right now.');
     if (!data) throw fail(409, 'This booking was just updated. Please refresh.');
   };
@@ -129,7 +132,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ reason: z.string().trim().max(300).optional() }), req.body || {});
     const x = await myBooking(req.params.id, req.user.id);
     if (!['requested', 'quoted', 'accepted'].includes(x.status)) throw fail(400, 'This booking can no longer be cancelled here. Please contact the provider.');
-    await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason || 'Cancelled by customer' });
+    await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason || 'Cancelled by customer' }, { customer_id: req.user.id });
     await notify(x.businesses.owner_id, 'Booking cancelled', `${x.service_listings.title}: the customer cancelled.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
@@ -140,7 +143,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const when = b.scheduled_at || x.scheduled_at;
     if (!when) throw fail(400, 'Please choose a date and time for the job.');
     await checkSlot(x.business_id, when);
-    await move(x.id, 'quoted', { status: 'accepted', scheduled_at: when });
+    await move(x.id, 'quoted', { status: 'accepted', scheduled_at: when }, { customer_id: req.user.id });
     await notify(x.businesses.owner_id, 'Quote accepted', `${x.service_listings.title}: the customer accepted your price.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
@@ -149,8 +152,13 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (x.status !== 'requested' || !x.proposed_at) throw fail(400, 'There is no new time to accept.');
     await checkSlot(x.business_id, x.proposed_at);
     const needsQuote = x.service_listings.quote_required && x.quoted_price_kobo == null;
-    if (needsQuote) await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null }).eq('id', x.id);
-    else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null });
+    if (needsQuote) {
+      const { data: updated, error } = await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null })
+        .eq('id', x.id).eq('customer_id', req.user.id).eq('business_id', x.business_id).eq('status', 'requested')
+        .select('id').maybeSingle();
+      if (error) throw error;
+      if (!updated) throw fail(409, 'Booking changed. Refresh and try again.');
+    } else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null }, { customer_id: req.user.id, business_id: x.business_id });
     await notify(x.businesses.owner_id, 'New time accepted', `${x.service_listings.title}: the customer agreed to your time.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
@@ -200,15 +208,15 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
         if (x.status !== 'requested') throw fail(400, 'Only new requests can be accepted.');
         if (x.service_listings.quote_required && x.quoted_price_kobo == null) throw fail(400, 'Send a price quote first.');
         if (!x.scheduled_at) throw fail(400, 'Propose a time first.');
-        await move(x.id, 'requested', { status: 'accepted' }); await tell('Booking accepted', 'See you then!'); break;
+        await move(x.id, 'requested', { status: 'accepted' }, { business_id: biz.id }); await tell('Booking accepted', 'See you then!'); break;
       case 'reject':
         if (x.status !== 'requested') throw fail(400, 'Only new requests can be rejected.');
         if (!b.reason) throw fail(400, 'Please give a short reason.');
-        await move(x.id, 'requested', { status: 'rejected', cancel_reason: b.reason }); await tell('Booking declined', b.reason); break;
+        await move(x.id, 'requested', { status: 'rejected', cancel_reason: b.reason }, { business_id: biz.id }); await tell('Booking declined', b.reason); break;
       case 'quote':
         if (x.status !== 'requested' || !x.service_listings.quote_required) throw fail(400, 'A quote can only be sent for a new quote request.');
         if (!b.price_kobo) throw fail(400, 'Enter your price.');
-        await move(x.id, 'requested', { status: 'quoted', quoted_price_kobo: b.price_kobo, provider_note: b.note || null }); await tell('You have a price quote', `₦${(b.price_kobo / 100).toLocaleString()}. Open the booking to accept.`); break;
+        await move(x.id, 'requested', { status: 'quoted', quoted_price_kobo: b.price_kobo, provider_note: b.note || null }, { business_id: biz.id }); await tell('You have a price quote', `₦${(b.price_kobo / 100).toLocaleString()}. Open the booking to accept.`); break;
       case 'propose_time':
         if (x.status !== 'requested') throw fail(400, 'You can only suggest a time on a new request.');
         if (!b.scheduled_at) throw fail(400, 'Choose the time to suggest.');
@@ -223,18 +231,18 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
       case 'cancel':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Only confirmed bookings can be cancelled.');
         if (!b.reason) throw fail(400, 'Please give a short reason.');
-        await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason }); await tell('Booking cancelled by the provider', b.reason); break;
+        await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason }, { business_id: biz.id }); await tell('Booking cancelled by the provider', b.reason); break;
       case 'on_the_way':
         if (x.status !== 'accepted' || !x.at_customer_location) throw fail(400, 'Only confirmed at-your-place jobs can be marked on the way.');
-        await move(x.id, 'accepted', { status: 'provider_on_the_way' }); await tell('The provider is on the way'); break;
+        await move(x.id, 'accepted', { status: 'provider_on_the_way' }, { business_id: biz.id }); await tell('The provider is on the way'); break;
       case 'start':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Accept the booking first.');
-        await move(x.id, x.status, { status: 'in_progress', started_at: new Date().toISOString() }); await tell('Your job has started'); break;
+        await move(x.id, x.status, { status: 'in_progress', started_at: new Date().toISOString() }, { business_id: biz.id }); await tell('Your job has started'); break;
       case 'complete': {
         if (x.status !== 'in_progress') throw fail(400, 'Start the job first.');
         const price = b.final_price_kobo || x.quoted_price_kobo || x.service_listings.price_kobo;
         if (!price) throw fail(400, 'Enter the final price you were paid.');
-        await move(x.id, 'in_progress', { status: 'completed', final_price_kobo: price, completed_at: new Date().toISOString() });
+        await move(x.id, 'in_progress', { status: 'completed', final_price_kobo: price, completed_at: new Date().toISOString() }, { business_id: biz.id });
         await tell('Job completed', `Price: ₦${(price / 100).toLocaleString()}. Please pay the provider directly.`); break; }
     }
     res.json({ ok: true });
