@@ -94,3 +94,10 @@ test('floating shopping cart remains visible in the premium home design', () => 
   assert.match(html, /<a class="fl fl-cart" id="flc"/);
   assert.doesNotMatch(html, /\\.fl-cart\\{display:none\\}/);
 });
+
+
+test('business picker clears a stale selection from another marketplace before showing choices', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /let selected=list\.find\(b=>b\.id===S\.businessId\);[\s\S]*?if\(!selected&&S\.businessId\)\{S\.businessId='';localStorage\.removeItem\('j_business_id'\);GC\.clear\(\)\}/);
+  assert.match(html, /const apiRaw=async\(p,o=\{\},retry=true\)=>\{[\s\S]*?S\.businessId\?\{'x-business-id':S\.businessId\}:\{\}/);
+});
