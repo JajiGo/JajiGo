@@ -1731,7 +1731,7 @@ insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
   '10000000-0000-0000-0000-0000000000a1',null,10000,0),
  ('50000000-0000-0000-0000-0000000000a2',
   '10000000-0000-0000-0000-0000000000a2',
-  '20000000-0000-0000-0000-0000000000a2',5000,300)
+  '20000000-0000-0000-0000-0000000000a2',5300,300)
 on conflict(id) do nothing;
 insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
  ('50000000-0000-0000-0000-0000000000a1','payment_amount_mismatch',10000,'Customer refund'),
@@ -1740,7 +1740,9 @@ insert into wallet_transactions(wallet_id,kind,amount_kobo,note) values
  ('50000000-0000-0000-0000-0000000000a2','earning_pending',300,'Pending earning'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-300,'Order cancelled and refunded to the customer'),
  ('50000000-0000-0000-0000-0000000000a2','adjustment',-500,'Legacy adjustment needs review'),
- ('50000000-0000-0000-0000-0000000000a2','adjustment',-50,null);
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',-50,null),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',100,'Paystack withdrawal failed; reserved funds returned'),
+ ('50000000-0000-0000-0000-0000000000a2','adjustment',200,'Paystack withdrawal reversed; reserved funds returned');
 
 do $available_wallet_reconciliation$
 declare
@@ -1756,8 +1758,8 @@ begin
   select * into found
   from public.get_available_wallet_reconciliation('10000000-0000-0000-0000-000000000099')
   where wallet_id='50000000-0000-0000-0000-0000000000a2';
-  if found.actual_available_kobo <> 5000
-     or found.ledger_available_kobo <> 5000
+  if found.actual_available_kobo <> 5300
+     or found.ledger_available_kobo <> 5300
      or found.variance_kobo <> 0
      or found.unclassified_ledger_rows <> 2
      or found.issue <> 'unclassified_ledger_rows' then
