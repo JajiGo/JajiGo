@@ -141,6 +141,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261224153000_service_business_earnings_summary.sql
 \i migrations/20261224160000_atomic_service_commission_clear.sql
 \i migrations/20261224163000_admin_commission_owed_summary.sql
+\i migrations/20261224170000_customer_payment_summary.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
@@ -1923,3 +1924,40 @@ begin
   end if;
 end
 $admin_commission_owed_summary$;
+
+-- Customer payment totals cover all successful history, while display rows
+-- remain limited to the latest 20 and use Africa/Lagos calendar boundaries.
+insert into payment_records(id,customer_id,order_id,amount_kobo,status,channel,verified_at) values
+ ('80000000-0000-4000-8000-0000000000a1',
+  '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b1',
+  1000,'success','paystack',date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
+ ('80000000-0000-4000-8000-0000000000a2',
+  '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b2',
+  2000,'success','paystack',date_trunc('month', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
+ ('80000000-0000-4000-8000-0000000000a3',
+  '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b3',
+  3000,'success','paystack',date_trunc('year', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
+ ('80000000-0000-4000-8000-0000000000a4',
+  '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b4',
+  9000,'pending','paystack',now());
+
+do $customer_payment_summary$
+declare result jsonb;
+begin
+  result := public.get_customer_payment_summary(
+    '10000000-0000-0000-0000-0000000000a1'
+  );
+  if (result->>'today_kobo')::bigint <> 1000
+     or (result->>'month_kobo')::bigint <> 3000
+     or (result->>'year_kobo')::bigint <> 6000
+     or jsonb_array_length(result->'payments') <> 3 then
+    raise exception 'customer payment summary is incorrect: %',result;
+  end if;
+
+  if has_function_privilege('anon','public.get_customer_payment_summary(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_customer_payment_summary(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_customer_payment_summary(uuid)','EXECUTE') then
+    raise exception 'customer payment summary privileges are incorrect';
+  end if;
+end
+$customer_payment_summary$;
