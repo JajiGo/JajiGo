@@ -137,6 +137,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
+\i migrations/20261224150000_business_wallet_commission_summary.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
@@ -1691,3 +1692,52 @@ begin
 end
 $available_wallet_reconciliation$;
 
+
+-- Seller wallet dashboard totals aggregate every non-voided commission row
+-- inside PostgreSQL, rather than truncating at the REST API row limit.
+insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a3','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-0000000000a3',
+  '10000000-0000-0000-0000-0000000000a3','shopping','Commission Summary Shop');
+insert into commission_records(
+  id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+) values
+ ('70000000-0000-0000-0000-0000000000a3',
+  '20000000-0000-0000-0000-0000000000a3',10000,10,1000,9000,'jajigo_collects',true,false),
+ ('70000000-0000-0000-0000-0000000000a4',
+  '20000000-0000-0000-0000-0000000000a3',5000,10,500,4500,'provider_collects',false,false),
+ ('70000000-0000-0000-0000-0000000000a5',
+  '20000000-0000-0000-0000-0000000000a3',2000,10,200,1800,'provider_collects',false,true);
+
+do $business_wallet_commission_summary$
+declare result record;
+begin
+  select * into result
+  from public.get_business_wallet_commission_summary(
+    '10000000-0000-0000-0000-0000000000a3',
+    '20000000-0000-0000-0000-0000000000a3'
+  );
+  if result.total_sales_kobo <> 15000
+     or result.commission_paid_kobo <> 1500
+     or result.commission_owed_kobo <> 500 then
+    raise exception 'business wallet commission summary is incorrect: %',row_to_json(result);
+  end if;
+
+  begin
+    perform * from public.get_business_wallet_commission_summary(
+      '10000000-0000-0000-0000-0000000000a2',
+      '20000000-0000-0000-0000-0000000000a3'
+    );
+    raise exception 'non-owner was allowed to read another business commission summary';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if has_function_privilege('anon','public.get_business_wallet_commission_summary(uuid,uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_business_wallet_commission_summary(uuid,uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_business_wallet_commission_summary(uuid,uuid)','EXECUTE') then
+    raise exception 'business wallet commission summary privileges are incorrect';
+  end if;
+end
+$business_wallet_commission_summary$;
