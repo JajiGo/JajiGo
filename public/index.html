@@ -1368,9 +1368,10 @@ try{const o=await api('/shopping/orders');const a=o.orders.filter(x=>!['complete
 try{const n=await api('/notifications');BC.unread=n.unread;if(nb){nb.textContent=n.unread;nb.style.display=n.unread?'flex':'none';const bell=nb.closest('.iconbtn');if(bell)bell.classList.toggle('has-unread',n.unread>0)}}catch(x){}}
 async function businessPicker(marketplace){
  const me=await api('/me'), list=(me.businesses||[]).filter(b=>b.marketplace===marketplace);
+ let selected=list.find(b=>b.id===S.businessId);
+ if(!selected&&S.businessId){S.businessId='';localStorage.removeItem('j_business_id');GC.clear()}
  if(!list.length)return '<div class="card">No business found for this dashboard. Add one from your profile.</div>';
  if(list.length===1){if(S.businessId!==list[0].id){S.businessId=list[0].id;localStorage.setItem('j_business_id',S.businessId)}return ''}
- const selected=list.find(b=>b.id===S.businessId);
  if(selected)return '';
  return `<div class="card" style="margin-top:10px"><b>Choose a ${marketplace==='shopping'?'shop':'service business'}</b><div class="mut" style="margin:5px 0 10px">Select which business you want to manage. You can change this from your profile.</div>${list.map(b=>`<button class="btn sec" style="width:100%;margin-top:7px;text-align:left" data-a="bizselect" data-id="${esc(b.id)}">${esc(b.name)} · ${esc(b.verification||'pending')}</button>`).join('')}</div>`;
 }
