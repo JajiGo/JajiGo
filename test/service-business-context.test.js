@@ -165,3 +165,10 @@ test('admin commission owed summary migration authorizes admins and aggregates a
  assert.match(migration,/not coalesce\(cr\.settled,false\)[\s\S]*not coalesce\(cr\.voided,false\)/);
  assert.match(migration,/grant execute on function public\.get_admin_commission_owed_summary[\s\S]*to service_role/);
 });
+
+test('service earnings summary only reports provider-collected commissions as owed or cleared', () => {
+ const migration=fs.readFileSync(path.join(__dirname,'..','migrations','20261224153000_service_business_earnings_summary.sql'),'utf8');
+ assert.match(migration,/commission_kobo\) filter \([\s\S]*where cr\.mode::text = 'provider_collects'[\s\S]*and not coalesce\(cr\.settled, false\)/);
+ assert.match(migration,/commission_kobo\) filter \([\s\S]*where cr\.mode::text = 'provider_collects'[\s\S]*and coalesce\(cr\.settled, false\)/);
+ assert.match(migration,/sum\(cr\.gross_kobo\)/);
+});
