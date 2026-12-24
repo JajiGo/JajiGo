@@ -284,3 +284,43 @@ test('seller acceptance guard fails closed when order payment status cannot be r
     error => error.message === 'seller order payment status read failed'
   );
 });
+
+test('customer payment dashboard uses full-history database totals and bounded display rows', async () => {
+  const calls = [];
+  const summary = {
+    today_kobo: 5000,
+    month_kobo: 25000,
+    year_kobo: 90000,
+    payments: [{ amount_kobo: 5000, channel: 'paystack', verified_at: '2026-12-24T09:00:00Z', order_id: 'order-1', status: 'success' }]
+  };
+  const db = makeDb({}, calls, {
+    get_customer_payment_summary: { data: summary, error: null }
+  });
+  const route = harness(db).get('GET /api/wallet/customer');
+  const res = response();
+  await route(request(), res);
+  assert.deepEqual(res.body, summary);
+  assert.ok(calls.some(call => call[0] === 'rpc' && call[1] === 'get_customer_payment_summary' && call[2].p_customer === 'owner-1'));
+  assert.ok(!calls.some(call => call[0] === 'payment_records'));
+});
+
+test('customer payment dashboard fails closed when full-history totals cannot be read', async () => {
+  const db = makeDb({}, [], {
+    get_customer_payment_summary: { data: null, error: { message: 'payment summary unavailable' } }
+  });
+  const route = harness(db).get('GET /api/wallet/customer');
+  await assert.rejects(route(request(), response()), error => error.message === 'payment summary unavailable');
+});
+
+test('customer payment summary migration uses Nigeria calendar boundaries and all successful rows', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261224170000_customer_payment_summary.sql'),
+    'utf8'
+  );
+  assert.match(migration, /create or replace function public\.get_customer_payment_summary/);
+  assert.match(migration, /Africa\/Lagos/);
+  assert.match(migration, /sum\(pr\.amount_kobo\) filter/);
+  assert.match(migration, /where pr\.customer_id = p_customer[\s\S]*pr\.status = 'success'/);
+  assert.match(migration, /order by verified_at desc[\s\S]*limit 20/);
+  assert.match(migration, /grant execute on function public\.get_customer_payment_summary[\s\S]*to service_role/);
+});
