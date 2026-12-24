@@ -44,6 +44,10 @@ begin
         and coalesce(cr.settled, false)
     ), 0)::bigint
   from public.commission_records cr
+  join public.service_bookings sb
+    on sb.id = cr.booking_id
+   and sb.business_id = cr.business_id
+   and sb.status::text = 'completed'
   where cr.business_id = p_business
     and cr.booking_id is not null
     and not coalesce(cr.voided, false);
