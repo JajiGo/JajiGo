@@ -197,6 +197,34 @@ test('shop wallet fails closed when the selected wallet balance cannot be read',
   await assert.rejects(route(request('shop-a'), response()), error => error.message === 'wallet read failed');
 });
 
+test('customer wallet reads only the owner personal wallet, never a business wallet', async () => {
+  const calls = [];
+  const db = makeDb({
+    wallet_accounts: [
+      { id: 'customer-wallet', owner_id: 'owner-1', business_id: null, available_kobo: 4000 },
+      { id: 'shop-wallet', owner_id: 'owner-1', business_id: 'shop-a', available_kobo: 90000 },
+      { id: 'other-customer-wallet', owner_id: 'owner-2', business_id: null, available_kobo: 70000 }
+    ],
+    wallet_transactions: [
+      { wallet_id: 'customer-wallet', kind: 'refund', amount_kobo: 4000, note: 'Customer refund', created_at: '2026-12-24' },
+      { wallet_id: 'shop-wallet', kind: 'sale', amount_kobo: 90000, note: 'Shop sale', created_at: '2026-12-24' }
+    ],
+    platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
+  }, calls);
+  const route = harness(db).get('GET /api/wallet/me');
+  const res = response();
+
+  await route(request(), res);
+
+  assert.equal(res.body.available_kobo, 4000);
+  assert.equal(res.body.transactions.length, 1);
+  assert.equal(res.body.transactions[0].note, 'Customer refund');
+  assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'owner_id' && value === 'owner-1'));
+  assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === null));
+  assert.ok(calls.some(([table, column, value]) => table === 'wallet_transactions' && column === 'wallet_id' && value === 'customer-wallet'));
+  assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-a'));
+});
+
 test('customer payment history fails closed when full-history summary cannot be read', async () => {
   const db = makeDb({}, [], {
     get_customer_payment_summary: { message: 'payment history read failed' }
