@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const services = require('../services');
 
 function makeDb(tables, calls = []) {
@@ -34,7 +36,7 @@ function setup(db) {
 function req(id=''){return {user:{id:'owner-1'},query:{},body:{},get:n=>n==='x-business-id'?id:''};}
 function res(){return {statusCode:200,body:null,status(c){this.statusCode=c;return this;},json(b){this.body=b;return this;}};}
 const businesses=[
- {id:'service-a',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-01'},
+ {id:'service-a',owner_id:'owner-1',marketplace:'services',verification:'approved',custom_type:'Electrical services',created_at:'2026-01-01'},
  {id:'service-b',owner_id:'owner-1',marketplace:'services',verification:'approved',created_at:'2026-01-02'},
  {id:'shop-a',owner_id:'owner-1',marketplace:'shopping',verification:'approved',created_at:'2026-01-03'},
  {id:'other-service',owner_id:'owner-2',marketplace:'services',verification:'approved',created_at:'2026-01-04'}
@@ -42,6 +44,12 @@ const businesses=[
 test('provider dashboard requires explicit service business selection',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req(),res()),e=>e.status===409 && /BUSINESS_SELECTION_REQUIRED/.test(e.message));
+});
+test('provider summary exposes the selected custom business category',async()=>{
+ const route=setup(makeDb({businesses,service_bookings:[]})).get('GET /api/provider/summary'), out=res();
+ await route(req('service-a'),out);
+ assert.equal(out.body.provider.type,'Electrical services');
+ assert.equal(out.body.provider.business_type_id,null);
 });
 test('provider earnings include only the selected service business',async()=>{
  const calls=[];
@@ -65,4 +73,85 @@ test('provider earnings include only the selected service business',async()=>{
 test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req('shop-a'),res()),e=>e.status===403);
+});
+
+test('specialist service businesses receive dedicated provider dashboard profiles and workflows', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const category of [
+    'Cooling & refrigeration workshop',
+    'Solar & inverter services',
+    'Welding & metal fabrication',
+    'Lock & key services',
+    'Tyre & battery services',
+    'Aluminium & glass workshop',
+    'Building & masonry services',
+    'CCTV & satellite installation',
+    'Dispatch & courier service',
+    'Driver & transport service',
+    'Gardening & landscaping',
+    'Home assistance services',
+    'Painting & finishing',
+    'POP ceiling & finishing',
+    'Printing & design studio',
+    'Tiling & floor installation',
+    'Tutoring & lessons',
+  ]) assert.ok(html.includes(category), category);
+  for (const workflow of [
+    'Your cooling and refrigeration workflow',
+    'Your solar and inverter workflow',
+    'Your metalwork workflow',
+    'Your locksmith workflow',
+    'Your tyre and battery workflow',
+    'Your aluminium and glass workflow',
+    'Your building and masonry workflow',
+    'Your CCTV and satellite workflow',
+    'Your dispatch and courier workflow',
+    'Your driver and transport workflow',
+    'Your gardening workflow',
+    'Your home-assistance workflow',
+    'Your painting workflow',
+    'Your POP ceiling workflow',
+    'Your printing and design workflow',
+    'Your tiling workflow',
+    'Your tutoring workflow',
+  ]) assert.ok(html.includes(workflow), workflow);
+});
+
+
+test('registered specialist categories receive category-specific dashboard tab labels', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const label of [
+    'Cooling repair requests', 'AC & fridge services',
+    'Site assessments', 'Solar packages',
+    'Fabrication enquiries', 'Fabrication services',
+    'Lock & key requests', 'Lock & key services',
+    'Tyre & battery requests', 'Tyre & battery services',
+    'Measurement requests', 'Windows & glass',
+    'Site enquiries', 'Building services',
+    'Installation requests', 'CCTV & satellite services',
+    'Pickup requests', 'Delivery areas & rates',
+    'Trip requests', 'Transport options',
+    'Garden enquiries', 'Garden services',
+    'Home-support requests', 'Support services',
+    'Painting enquiries', 'Painting services',
+    'Ceiling enquiries', 'Ceiling designs',
+    'Print & design orders', 'Orders in production',
+    'Tiling enquiries', 'Tiling services',
+    'Lesson enquiries', 'Subjects & lessons',
+  ]) assert.ok(html.includes(label), label);
+});
+
+
+test('catering providers receive a food-order workflow separate from event decoration', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const text of [
+    'Catering & food service',
+    'Your catering workflow',
+    'Publish menus, meal packages and serving options',
+    'Track confirmed food orders, preparation and dispatch',
+    'Catering enquiries',
+    'Food orders in progress',
+    'Menus & packages',
+    'Kitchen schedule',
+  ]) assert.ok(html.includes(text), text);
 });
