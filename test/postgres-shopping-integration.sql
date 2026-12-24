@@ -196,8 +196,7 @@ end
 $legacy_withdrawal_metadata_only$;
 
 -- Seed one customer and two approved Shopping businesses.
-insert into profiles(id) values ('10000000-0000-0000-0000-000000000001');
-on conflict (id) do nothing;
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000001') on conflict (id) do nothing;
 insert into businesses(id, owner_id, marketplace, name) values
  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','shopping','Shop One'),
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','shopping','Shop Two');
