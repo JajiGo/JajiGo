@@ -1927,19 +1927,19 @@ $admin_commission_owed_summary$;
 
 -- Customer payment totals cover all successful history, while display rows
 -- remain limited to the latest 20 and use Africa/Lagos calendar boundaries.
-insert into payment_records(id,customer_id,order_id,amount_kobo,status,channel,verified_at) values
- ('80000000-0000-4000-8000-0000000000a1',
+insert into payment_records(id,reference,marketplace,mode,customer_id,order_id,amount_kobo,status,channel,verified_at) values
+ ('80000000-0000-4000-8000-0000000000a1','integration-customer-summary-1','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b1',
   1000,'success','paystack',date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
- ('80000000-0000-4000-8000-0000000000a2',
+ ('80000000-0000-4000-8000-0000000000a2','integration-customer-summary-2','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b2',
   2000,'success','paystack',date_trunc('month', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
- ('80000000-0000-4000-8000-0000000000a3',
+ ('80000000-0000-4000-8000-0000000000a3','integration-customer-summary-3','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b3',
   3000,'success','paystack',date_trunc('year', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
- ('80000000-0000-4000-8000-0000000000a4',
+ ('80000000-0000-4000-8000-0000000000a4','integration-customer-summary-4','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b4',
-  9000,'pending','paystack',now());
+  9000,'initialized','paystack',now());
 
 do $customer_payment_summary$
 declare result jsonb;
