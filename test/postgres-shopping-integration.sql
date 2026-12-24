@@ -1,6 +1,14 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
 
+-- Dedicated payout RPC actors are database-confirmed admins in this isolated fixture.
+insert into profiles(id,role) values
+ ('10000000-0000-0000-0000-000000000001','admin'),
+ ('10000000-0000-0000-0000-000000000097','admin'),
+ ('10000000-0000-0000-0000-000000000099','admin'),
+ ('10000000-0000-0000-0000-000000000103','admin')
+on conflict (id) do update set role=excluded.role;
+
 -- The multi-business migration revokes the legacy withdrawal RPC. The base
 -- fixture does not need its implementation, but defines the old signature so
 -- the migration's privilege change is exercised as it is in production.
@@ -860,6 +868,63 @@ insert into profiles(id) values ('10000000-0000-0000-0000-000000000002');
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
 values ('50000000-0000-0000-0000-000000000004',
         '10000000-0000-0000-0000-000000000002',null,0,100000);
+
+-- Service-role-only RPCs must still verify the supplied actor's admin role.
+do $payout_rpc_admin_guard$
+begin
+  begin
+    perform public.prepare_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000002',
+      'jajigo_wd_nonadmin_0001','RCP_nonadmin',null
+    );
+    raise exception 'non-admin prepared a payout';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+  begin
+    perform public.set_withdrawal_transfer_state(
+      '81000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000002',
+      'jajigo_wd_nonadmin_0001','pending',null
+    );
+    raise exception 'non-admin changed payout state';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+  begin
+    perform public.release_uncreated_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000002',
+      'jajigo_wd_nonadmin_0001','no transfer'
+    );
+    raise exception 'non-admin released payout funds';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+  begin
+    perform public.decide_withdrawal(
+      '81000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000002',
+      'reject','not authorized'
+    );
+    raise exception 'non-admin decided payout';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+  begin
+    perform public.record_legacy_paid_withdrawal_verification(
+      '81000000-0000-0000-0000-000000000099',
+      '10000000-0000-0000-0000-000000000002',
+      'legacy_ref_nonadmin','RCP_nonadmin','TRF_nonadmin',
+      1,'NGN','0123456789','044','success'
+    );
+    raise exception 'non-admin attached legacy payout evidence';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+end
+$payout_rpc_admin_guard$;
 
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
