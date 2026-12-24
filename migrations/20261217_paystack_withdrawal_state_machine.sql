@@ -71,8 +71,18 @@ set search_path = public
 as $function$
 declare
   wr public.withdrawal_requests;
+  actor_role text;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
+
+  select role into actor_role
+  from public.profiles
+  where id = p_admin
+  for share;
+
+  if actor_role is distinct from 'admin' then
+    raise exception 'admin_required';
+  end if;
   if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}$' then raise exception 'invalid_transfer_reference'; end if;
   if nullif(btrim(p_recipient_code), '') is null then raise exception 'recipient_required'; end if;
 
@@ -143,8 +153,18 @@ set search_path = public
 as $function$
 declare
   wr public.withdrawal_requests;
+  actor_role text;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
+
+  select role into actor_role
+  from public.profiles
+  where id = p_admin
+  for share;
+
+  if actor_role is distinct from 'admin' then
+    raise exception 'admin_required';
+  end if;
   if p_reference is null or nullif(btrim(p_reference),'') is null then
     raise exception 'transfer_reference_required';
   end if;
@@ -205,9 +225,19 @@ set search_path = public
 as $function$
 declare
   wr public.withdrawal_requests;
+  actor_role text;
   owner uuid;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
+
+  select role into actor_role
+  from public.profiles
+  where id = p_admin
+  for share;
+
+  if actor_role is distinct from 'admin' then
+    raise exception 'admin_required';
+  end if;
   if p_reference is null or nullif(btrim(p_reference),'') is null then
     raise exception 'transfer_reference_required';
   end if;
@@ -476,6 +506,7 @@ set search_path = public
 as $function$
 declare
   wr public.withdrawal_requests;
+  actor_role text;
   owner uuid;
 begin
   if p_action not in ('paid','reject') then raise exception 'bad action'; end if;
@@ -483,6 +514,15 @@ begin
     raise exception 'rejection_reason_required';
   end if;
   if p_admin is null then raise exception 'admin_required'; end if;
+
+  select role into actor_role
+  from public.profiles
+  where id = p_admin
+  for share;
+
+  if actor_role is distinct from 'admin' then
+    raise exception 'admin_required';
+  end if;
 
   select * into wr from public.withdrawal_requests where id=p_id for update;
   if not found then raise exception 'not found'; end if;
@@ -539,8 +579,18 @@ set search_path = public
 as $function$
 declare
   wr public.withdrawal_requests;
+  actor_role text;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
+
+  select role into actor_role
+  from public.profiles
+  where id = p_admin
+  for share;
+
+  if actor_role is distinct from 'admin' then
+    raise exception 'admin_required';
+  end if;
   if p_reference is null or p_reference !~ '^[A-Za-z0-9_-]{8,100}$' then
     raise exception 'invalid_transfer_reference';
   end if;
