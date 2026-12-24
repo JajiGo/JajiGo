@@ -1876,9 +1876,9 @@ $atomic_service_commission_clear$;
 -- settled and voided records without relying on REST pagination.
 insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a6','provider')
 on conflict(id) do nothing;
-insert into businesses(id,owner_id,marketplace,name,phone) values
+insert into businesses(id,owner_id,marketplace,name) values
  ('20000000-0000-0000-0000-0000000000a6',
-  '10000000-0000-0000-0000-0000000000a6','shopping','Admin Owed Report Shop','08000000000');
+  '10000000-0000-0000-0000-0000000000a6','shopping','Admin Owed Report Shop');
 insert into commission_records(
  id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
 ) values
@@ -1902,7 +1902,7 @@ begin
   if result.business_id is null
      or result.name <> 'Admin Owed Report Shop'
      or result.marketplace <> 'shopping'
-     or result.phone <> '08000000000'
+     or result.phone is not null
      or result.owed_kobo <> 3000
      or result.jobs <> 2 then
     raise exception 'admin commission owed summary is incorrect: %',row_to_json(result);
