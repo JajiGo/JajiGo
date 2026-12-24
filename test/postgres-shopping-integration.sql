@@ -138,6 +138,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 \i migrations/20261224150000_business_wallet_commission_summary.sql
+\i migrations/20261224153000_service_business_earnings_summary.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
@@ -1742,3 +1743,57 @@ end
 $business_wallet_commission_summary$;
 
 \echo 'POSTGRES SHOPPING, PAYOUT AND WALLET MIGRATION INTEGRATION TESTS PASSED'
+
+-- Services provider earnings also use an owner-scoped database aggregate.
+insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a4','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-0000000000a4',
+  '10000000-0000-0000-0000-0000000000a4','services','Service Earnings Shop');
+insert into service_bookings(id,business_id,status) values
+ ('90000000-0000-0000-0000-0000000000a1','20000000-0000-0000-0000-0000000000a4','completed'),
+ ('90000000-0000-0000-0000-0000000000a2','20000000-0000-0000-0000-0000000000a4','requested'),
+ ('90000000-0000-0000-0000-0000000000a3','20000000-0000-0000-0000-0000000000a4','accepted');
+insert into commission_records(
+  id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,booking_id
+) values
+ ('70000000-0000-0000-0000-0000000000a6',
+  '20000000-0000-0000-0000-0000000000a4',7000,10,700,6300,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000a1'),
+ ('70000000-0000-0000-0000-0000000000a7',
+  '20000000-0000-0000-0000-0000000000a4',3000,10,300,2700,'provider_collects',true,false,'90000000-0000-0000-0000-0000000000a2'),
+ ('70000000-0000-0000-0000-0000000000a8',
+  '20000000-0000-0000-0000-0000000000a4',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000a3');
+
+do $service_business_earnings_summary$
+declare result record;
+begin
+  select * into result
+  from public.get_service_business_earnings_summary(
+    '10000000-0000-0000-0000-0000000000a4',
+    '20000000-0000-0000-0000-0000000000a4'
+  );
+  if result.jobs_completed <> 1
+     or result.jobs_open <> 2
+     or result.total_earned_kobo <> 10000
+     or result.commission_owed_kobo <> 700
+     or result.commission_cleared_kobo <> 300 then
+    raise exception 'service business earnings summary is incorrect: %',row_to_json(result);
+  end if;
+
+  begin
+    perform * from public.get_service_business_earnings_summary(
+      '10000000-0000-0000-0000-0000000000a3',
+      '20000000-0000-0000-0000-0000000000a4'
+    );
+    raise exception 'non-owner was allowed to read another Services business earnings';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if has_function_privilege('anon','public.get_service_business_earnings_summary(uuid,uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_service_business_earnings_summary(uuid,uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_service_business_earnings_summary(uuid,uuid)','EXECUTE') then
+    raise exception 'service business earnings summary privileges are incorrect';
+  end if;
+end
+$service_business_earnings_summary$;
