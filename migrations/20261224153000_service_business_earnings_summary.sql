@@ -36,10 +36,12 @@ begin
         and sb.status::text in ('requested','quoted','accepted','provider_on_the_way','in_progress'))::bigint,
     coalesce(sum(cr.gross_kobo), 0)::bigint,
     coalesce(sum(cr.commission_kobo) filter (
-      where not coalesce(cr.settled, false)
+      where cr.mode::text = 'provider_collects'
+        and not coalesce(cr.settled, false)
     ), 0)::bigint,
     coalesce(sum(cr.commission_kobo) filter (
-      where coalesce(cr.settled, false)
+      where cr.mode::text = 'provider_collects'
+        and coalesce(cr.settled, false)
     ), 0)::bigint
   from public.commission_records cr
   where cr.business_id = p_business
