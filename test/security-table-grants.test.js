@@ -25,3 +25,16 @@ test('future tables and sequences do not regain permissive API-role defaults', (
   assert.equal((migration.match(/revoke all on tables from public, anon, authenticated/g) || []).length, 2);
   assert.equal((migration.match(/revoke all on sequences from public, anon, authenticated/g) || []).length, 2);
 });
+
+test('future public RPC functions require explicit API-role execute grants', () => {
+  for (const owner of ['postgres', 'supabase_admin']) {
+    assert.ok(
+      migration.includes(`alter default privileges for role ${owner} in schema public`),
+      `missing function default privilege hardening for ${owner}`
+    );
+  }
+  assert.equal(
+    (migration.match(/revoke execute on functions from public, anon, authenticated/g) || []).length,
+    2
+  );
+});
