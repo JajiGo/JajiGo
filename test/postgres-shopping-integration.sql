@@ -1000,6 +1000,26 @@ begin
 end
 $reversal_event$;
 
+-- A distinct duplicate reversal event cannot credit the same withdrawal twice.
+do $duplicate_reversal_event$
+declare result jsonb;
+begin
+  result := public.record_paystack_withdrawal_event(
+    repeat('6',64),'transfer.reversed','jajigo_wd_reverse_000003','reversed',
+    10000,'NGN','RCP_test_reverse','0123456789','044','TRF_test_reverse','Duplicate reversal delivery'
+  );
+  if result->>'status' <> 'already_released' then
+    raise exception 'second distinct reversal event was not idempotent: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 75000 then
+    raise exception 'duplicate reversal changed wallet balance';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 2 then
+    raise exception 'duplicate reversal created a second refund ledger row';
+  end if;
+end
+$duplicate_reversal_event$;
+
 -- A mismatched amount and an in-flight manual rejection both fail closed.
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
@@ -1244,6 +1264,56 @@ begin
   end if;
 end
 $uncreated_transfer$;
+
+-- A late success after a verified failure must not turn a refunded
+-- withdrawal into paid or claw back the already-restored wallet amount.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000009',
+  '50000000-0000-0000-0000-000000000004',
+  5000,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=62000
+where id='50000000-0000-0000-0000-000000000004';
+
+do $late_success_after_failure$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000009',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_late_success_000009','RCP_test_late_success',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('7',64),'transfer.failed','jajigo_wd_late_success_000009','failed',
+    5000,'NGN','RCP_test_late_success','0123456789','044','TRF_test_late_success','Initial verified failure'
+  );
+  if result->>'status' <> 'funds_released' then
+    raise exception 'initial failure did not release reservation: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('8',64),'transfer.success','jajigo_wd_late_success_000009','success',
+    5000,'NGN','RCP_test_late_success','0123456789','044','TRF_test_late_success',null
+  );
+  if result->>'status' <> 'conflict_funds_already_released' then
+    raise exception 'late success after released funds was not blocked: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'rejected' then
+    raise exception 'late success changed rejected withdrawal to paid';
+  end if;
+  if (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000009') <> 'failed' then
+    raise exception 'late success overwrote terminal failed transfer state';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 67000 then
+    raise exception 'late success changed wallet balance after refund';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 5 then
+    raise exception 'late success created an unexpected wallet ledger entry';
+  end if;
+end
+$late_success_after_failure$;
 
 -- A partially refunded payment is terminal for settlement: duplicate
 -- verification must not create another seller credit or wallet refund.
