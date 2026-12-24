@@ -13,7 +13,7 @@ function setup({ registered = [], custom = [], registeredError = null, customErr
       select(fields) { query.fields = fields; return q; },
       eq(key, value) { query.filters.push(['eq', key, value]); return q; },
       not(key, operator, value) { query.filters.push(['not', key, operator, value]); return q; },
-      order(key, options) { query.order = [key, options]; return q; },
+      order(key, options) { query.orders = query.orders || []; query.orders.push([key, options]); return q; },
       limit(value) { query.limit = value; return q; },
       range(start, end) { query.range = [start, end]; return q; },
       then(resolve, reject) {
@@ -45,6 +45,8 @@ test('shop type catalog combines all active registered and approved custom types
   assert.deepEqual(calls.map(x => x.table).sort(), ['businesses', 'provider_business_types']);
   assert.ok(calls.some(x => x.table === 'provider_business_types' && x.filters.some(f => f[0] === 'eq' && f[1] === 'marketplace' && f[2] === 'shopping')));
   assert.ok(calls.some(x => x.table === 'businesses' && x.filters.some(f => f[0] === 'eq' && f[1] === 'verification' && f[2] === 'approved')));
+  const customQuery = calls.find(x => x.table === 'businesses');
+  assert.deepEqual(customQuery.orders, [['custom_type', undefined], ['id', { ascending: true }]]);
 });
 
 test('shop type catalog fails closed when either source query fails', async () => {
