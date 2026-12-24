@@ -756,16 +756,21 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       if (wdResult.error) throw wdResult.error;
       wd = wdResult.data || [];
     }
-    const { data: cr, error: commissionError } = await db.from('commission_records').select('gross_kobo, commission_kobo, mode, settled').eq('business_id', shop.id);
+    const { data: summaryRows, error: commissionError } = await db.rpc('get_business_wallet_commission_summary', {
+      p_owner: req.user.id,
+      p_business: shop.id
+    });
     if (commissionError) throw commissionError;
-    const sum = (l, f) => (l || []).reduce((s, x) => s + f(x), 0);
+    const summary = Array.isArray(summaryRows) ? summaryRows[0] : summaryRows;
+    if (!summary) throw fail(503, 'Business wallet totals are temporarily unavailable. Please retry.');
     const { data: ms, error: settingsError } = await db.from('platform_settings').select('value').eq('key', 'min_withdrawal_kobo').maybeSingle();
     if (settingsError) throw settingsError;
     res.json({
       withdrawals: (wd || []).map((x) => ({ ...x, account_number: '••••' + String(x.account_number).slice(-4) })), min_withdrawal_kobo: Number(ms && ms.value) || 50000,
       pending_kobo: w ? w.pending_kobo : 0, available_kobo: w ? w.available_kobo : 0, transactions: tx || [],
-      total_sales_kobo: sum(cr, (x) => x.gross_kobo), commission_paid_kobo: sum(cr, (x) => x.commission_kobo),
-      commission_owed_kobo: sum((cr || []).filter((x) => x.mode === 'provider_collects' && !x.settled), (x) => x.commission_kobo),
+      total_sales_kobo: Number(summary.total_sales_kobo) || 0,
+      commission_paid_kobo: Number(summary.commission_paid_kobo) || 0,
+      commission_owed_kobo: Number(summary.commission_owed_kobo) || 0,
     });
   }));
   app.get('/api/wallet/customer', requireAuth, wrap(async (req, res) => {
