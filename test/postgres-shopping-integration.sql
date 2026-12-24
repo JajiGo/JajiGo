@@ -1410,6 +1410,54 @@ begin
 end
 $late_success_after_failure$;
 
+
+-- A late failure after a verified success must not reverse a completed payout.
+insert into withdrawal_requests(
+  id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
+) values (
+  '81000000-0000-0000-0000-000000000010',
+  '50000000-0000-0000-0000-000000000004',
+  1500,'Test Bank','044','0123456789','Test Account'
+);
+update wallet_accounts set available_kobo=65500
+where id='50000000-0000-0000-0000-000000000004';
+
+do $late_failure_after_success$
+declare result jsonb;
+begin
+  perform public.prepare_withdrawal_transfer(
+    '81000000-0000-0000-0000-000000000010',
+    '10000000-0000-0000-0000-000000000001',
+    'jajigo_wd_late_failure_000010','RCP_test_late_failure',null
+  );
+  result := public.record_paystack_withdrawal_event(
+    repeat('9',64),'transfer.success','jajigo_wd_late_failure_000010','success',
+    1500,'NGN','RCP_test_late_failure','0123456789','044','TRF_test_late_failure',null
+  );
+  if result->>'status' <> 'success_verified' then
+    raise exception 'success setup for late-failure test failed: %',result;
+  end if;
+
+  result := public.record_paystack_withdrawal_event(
+    repeat('a',64),'transfer.failed','jajigo_wd_late_failure_000010','failed',
+    1500,'NGN','RCP_test_late_failure','0123456789','044','TRF_test_late_failure','Delayed stale failure'
+  );
+  if result->>'status' <> 'late_failure_ignored' then
+    raise exception 'late failure after success was not ignored: %',result;
+  end if;
+  if (select status from withdrawal_requests where id='81000000-0000-0000-0000-000000000010') <> 'paid'
+     or (select transfer_status from withdrawal_requests where id='81000000-0000-0000-0000-000000000010') <> 'success' then
+    raise exception 'late failure changed a verified successful withdrawal';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000004') <> 65500 then
+    raise exception 'late failure changed wallet funds after successful payout';
+  end if;
+  if (select count(*) from wallet_transactions where wallet_id='50000000-0000-0000-0000-000000000004' and kind='adjustment') <> 5 then
+    raise exception 'late failure created an unexpected wallet adjustment';
+  end if;
+end
+$late_failure_after_success$;
+
 -- A partially refunded payment is terminal for settlement: duplicate
 -- verification must not create another seller credit or wallet refund.
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000009') on conflict do nothing;
