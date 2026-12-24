@@ -142,3 +142,11 @@ test('shop wallet fails closed when the selected wallet balance cannot be read',
   const route = harness(db).get('GET /api/wallet');
   await assert.rejects(route(request('shop-a'), response()), /wallet read failed/);
 });
+
+test('customer payment history fails closed when payment records cannot be read', async () => {
+  const db = makeDb({}, [], {
+    payment_records: { message: 'payment history read failed' }
+  });
+  const route = harness(db).get('GET /api/wallet/customer');
+  await assert.rejects(route(request(), response()), /payment history read failed/);
+});
