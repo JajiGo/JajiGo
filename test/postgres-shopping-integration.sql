@@ -2031,6 +2031,20 @@ on conflict(id) do nothing;
 insert into businesses(id,owner_id,marketplace,name) values
  ('20000000-0000-0000-0000-0000000000a6',
   '10000000-0000-0000-0000-0000000000a6','shopping','Admin Owed Report Shop');
+insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a7','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-0000000000a7',
+  '10000000-0000-0000-0000-0000000000a7','services','Admin Services Owed Shop');
+insert into service_bookings(id,business_id,status) values
+ ('90000000-0000-0000-0000-0000000000c1','20000000-0000-0000-0000-0000000000a7','completed'),
+ ('90000000-0000-0000-0000-0000000000c2','20000000-0000-0000-0000-0000000000a7','requested');
+insert into commission_records(
+ id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,booking_id
+) values
+ ('70000000-0000-0000-0000-0000000000c1','20000000-0000-0000-0000-0000000000a7',1000,10,100,900,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000c1'),
+ ('70000000-0000-0000-0000-0000000000c2','20000000-0000-0000-0000-0000000000a7',2000,10,200,1800,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000c2');
+
 insert into commission_records(
  id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
 ) values
@@ -2058,6 +2072,18 @@ begin
      or result.owed_kobo <> 3000
      or result.jobs <> 2 then
     raise exception 'admin commission owed summary is incorrect: %',row_to_json(result);
+  end if;
+
+  select * into result
+  from public.get_admin_commission_owed_summary(
+    '10000000-0000-0000-0000-000000000099'
+  )
+  where business_id='20000000-0000-0000-0000-0000000000a7';
+  if result.business_id is null
+     or result.marketplace <> 'services'
+     or result.owed_kobo <> 100
+     or result.jobs <> 1 then
+    raise exception 'admin report counted commission from an unfinished Services booking: %',row_to_json(result);
   end if;
 
   begin
