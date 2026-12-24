@@ -148,19 +148,21 @@ $approved_withdrawal_rejection$;
 \i migrations/20261224150000_business_wallet_commission_summary.sql
 
 -- Commission dashboard must not label provider-collected amounts as paid
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','shopping','Commission Summary Shop');
 -- until the admin settlement transaction marks them settled.
 insert into commission_records(business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)
 values
- ('20000000-0000-0000-0000-000000000002',1000,10,100,900,'jajigo_collects',false,false),
- ('20000000-0000-0000-0000-000000000002',2000,10,200,1800,'provider_collects',false,false),
- ('20000000-0000-0000-0000-000000000002',3000,10,300,2700,'provider_collects',true,false),
- ('20000000-0000-0000-0000-000000000002',4000,10,400,3600,'provider_collects',false,true);
+ ('20000000-0000-0000-0000-000000000003',1000,10,100,900,'jajigo_collects',false,false),
+ ('20000000-0000-0000-0000-000000000003',2000,10,200,1800,'provider_collects',false,false),
+ ('20000000-0000-0000-0000-000000000003',3000,10,300,2700,'provider_collects',true,false),
+ ('20000000-0000-0000-0000-000000000003',4000,10,400,3600,'provider_collects',false,true);
 do $business_commission_summary$
 declare result record;
 begin
   select * into result from public.get_business_wallet_commission_summary(
     '10000000-0000-0000-0000-000000000001',
-    '20000000-0000-0000-0000-000000000002'
+    '20000000-0000-0000-0000-000000000003'
   );
   if result.total_sales_kobo <> 6000
      or result.commission_paid_kobo <> 400
