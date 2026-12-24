@@ -81,3 +81,18 @@ test('all payout state-changing RPCs are service-role only', () => {
     assert.ok(migration.includes('grant execute on function public.' + fn));
   }
 });
+test('payout administration RPCs verify the actor role inside the database', () => {
+  for (const name of [
+    'prepare_withdrawal_transfer',
+    'set_withdrawal_transfer_state',
+    'release_uncreated_withdrawal_transfer',
+    'decide_withdrawal',
+    'record_legacy_paid_withdrawal_verification'
+  ]) {
+    const start = migration.indexOf('create or replace function public.' + name + '(');
+    const next = migration.indexOf('create or replace function public.', start + 30);
+    const body = migration.slice(start, next < 0 ? migration.length : next);
+    assert.match(body, /select role into actor_role[\\s\\S]*?from public\\.profiles[\\s\\S]*?where id = p_admin[\\s\\S]*?for share/);
+    assert.match(body, /actor_role is distinct from 'admin'/);
+  }
+});
