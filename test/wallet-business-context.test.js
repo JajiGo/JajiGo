@@ -13,6 +13,8 @@ function makeDb(tables, calls = [], errors = {}) {
       let max = Infinity;
       const query = {
         select() { return query; },
+        upsert(rows, options) { calls.push([table, 'upsert', rows, options]); return query; },
+        insert(rows) { calls.push([table, 'insert', rows]); return query; },
         eq(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         is(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         in(column, values) { filters.push([column, values]); calls.push([table, column, values]); return query; },
@@ -54,8 +56,8 @@ function harness(db) {
   return routes;
 }
 
-function request(businessId = '') {
-  return { user: { id: 'owner-1' }, query: {}, body: {}, get(name) { return name === 'x-business-id' ? businessId : ''; } };
+function request(businessId = '', body = {}) {
+  return { user: { id: 'owner-1' }, query: {}, body, get(name) { return name === 'x-business-id' ? businessId : ''; } };
 }
 
 function response() {
@@ -166,4 +168,26 @@ test('admin payment settings fail closed when settings cannot be read', async ()
   });
   const route = harness(db).get('GET /api/admin/payment-settings');
   await assert.rejects(route(request(), response()), error => error.message === 'payment settings read failed');
+});
+
+test('admin payment settings reject a failed settings write', async () => {
+  const db = makeDb({}, [], {
+    platform_settings: { message: 'payment settings write failed' }
+  });
+  const route = harness(db).get('PUT /api/admin/payment-settings');
+  await assert.rejects(
+    route(request('', { mode: 'jajigo_collects', commission_percent: 10 }), response()),
+    error => error.message === 'payment settings write failed'
+  );
+});
+
+test('admin payment settings reject a failed financial audit write', async () => {
+  const db = makeDb({}, [], {
+    financial_audit_log: { message: 'financial audit write failed' }
+  });
+  const route = harness(db).get('PUT /api/admin/payment-settings');
+  await assert.rejects(
+    route(request('', { mode: 'provider_collects', commission_percent: 12 }), response()),
+    error => error.message === 'financial audit write failed'
+  );
 });
