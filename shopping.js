@@ -36,21 +36,25 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/shopping/shop-types', wrap(async (req, res) => {
-    const [registered, custom] = await Promise.all([
-      db.from('provider_business_types').select('name')
-        .eq('marketplace', 'shopping').eq('is_active', true).order('name'),
-      db.from('businesses').select('custom_type')
+    const { data: registered, error: registeredError } = await db.from('provider_business_types').select('name')
+      .eq('marketplace', 'shopping').eq('is_active', true).order('name');
+    if (registeredError) throw registeredError;
+    const customRows = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db.from('businesses').select('custom_type')
         .eq('marketplace', 'shopping').eq('verification', 'approved')
-        .not('custom_type', 'is', null).order('custom_type').limit(1000),
-    ]);
-    if (registered.error) throw registered.error;
-    if (custom.error) throw custom.error;
+        .not('custom_type', 'is', null).order('custom_type').range(offset, offset + 499);
+      if (error) throw error;
+      const page = data || [];
+      customRows.push(...page);
+      if (page.length < 500) break;
+    }
     const names = new Set();
-    (registered.data || []).forEach((row) => {
+    (registered || []).forEach((row) => {
       const name = String(row.name || '').trim();
       if (name) names.add(name);
     });
-    (custom.data || []).forEach((row) => {
+    customRows.forEach((row) => {
       const name = String(row.custom_type || '').trim();
       if (name) names.add(name);
     });
