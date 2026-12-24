@@ -2166,6 +2166,7 @@ begin
       or has_table_privilege('anon',c.oid,'TRUNCATE')
       or has_table_privilege('anon',c.oid,'REFERENCES')
       or has_table_privilege('anon',c.oid,'TRIGGER')
+      or has_table_privilege('anon',c.oid,'MAINTAIN')
       or has_table_privilege('authenticated',c.oid,'SELECT')
       or has_table_privilege('authenticated',c.oid,'INSERT')
       or has_table_privilege('authenticated',c.oid,'UPDATE')
@@ -2173,6 +2174,7 @@ begin
       or has_table_privilege('authenticated',c.oid,'TRUNCATE')
       or has_table_privilege('authenticated',c.oid,'REFERENCES')
       or has_table_privilege('authenticated',c.oid,'TRIGGER')
+      or has_table_privilege('authenticated',c.oid,'MAINTAIN')
     );
   if unexpected_tables <> 0 then
     raise exception 'API roles retain direct privileges on % public-schema tables/views',unexpected_tables;
@@ -2210,10 +2212,10 @@ begin
   from pg_default_acl d
   join pg_namespace n on n.oid=d.defaclnamespace
   cross join lateral aclexplode(d.defaclacl) a
-  join pg_roles grantee on grantee.oid=a.grantee
+  left join pg_roles grantee on grantee.oid=a.grantee
   where n.nspname='public'
     and d.defaclobjtype='f'
-    and grantee.rolname in ('anon','authenticated');
+    and (a.grantee=0 or grantee.rolname in ('anon','authenticated'));
   if unexpected_function_defaults <> 0 then
     raise exception 'public schema default ACL still grants API roles % function execute privileges',unexpected_function_defaults;
   end if;
