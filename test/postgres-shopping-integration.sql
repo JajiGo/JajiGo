@@ -139,6 +139,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 \i migrations/20261224150000_business_wallet_commission_summary.sql
 \i migrations/20261224153000_service_business_earnings_summary.sql
+\i migrations/20261224160000_atomic_service_commission_clear.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
@@ -1797,3 +1798,74 @@ begin
   end if;
 end
 $service_business_earnings_summary$;
+
+-- Clearing Services commissions updates settlement, audit and notification
+-- atomically; repeated clearing cannot report or settle the same records twice.
+update profiles set role='admin'
+where id='10000000-0000-0000-0000-000000000099';
+insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a5','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-0000000000a5',
+  '10000000-0000-0000-0000-0000000000a5','services','Commission Clear Shop');
+insert into commission_records(
+  id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,booking_id
+) values
+ ('70000000-0000-0000-0000-0000000000a9',
+  '20000000-0000-0000-0000-0000000000a5',7000,10,700,6300,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000a9'),
+ ('70000000-0000-0000-0000-0000000000aa',
+  '20000000-0000-0000-0000-0000000000a5',3000,10,300,2700,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000aa'),
+ ('70000000-0000-0000-0000-0000000000ab',
+  '20000000-0000-0000-0000-0000000000a5',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000ab');
+
+do $atomic_service_commission_clear$
+declare result jsonb;
+begin
+  result := public.clear_service_business_commission(
+    '10000000-0000-0000-0000-000000000099',
+    '20000000-0000-0000-0000-0000000000a5'
+  );
+  if result->>'ok' <> 'true'
+     or (result->>'total_kobo')::bigint <> 1000
+     or (result->>'records')::bigint <> 2 then
+    raise exception 'commission clear returned incorrect totals: %',result;
+  end if;
+  if (select count(*) from commission_records
+      where business_id='20000000-0000-0000-0000-0000000000a5'
+        and settled=true and not voided) <> 2 then
+    raise exception 'commission clear did not settle exactly the eligible rows';
+  end if;
+  if (select count(*) from commission_records
+      where id='70000000-0000-0000-0000-0000000000ab' and not settled and voided) <> 1 then
+    raise exception 'commission clear changed a voided commission record';
+  end if;
+  if (select count(*) from financial_audit_log
+      where actor_id='10000000-0000-0000-0000-000000000099'
+        and action='commission_cleared'
+        and entity_id='20000000-0000-0000-0000-0000000000a5') <> 1 then
+    raise exception 'commission clear did not write exactly one audit record';
+  end if;
+  if (select count(*) from notifications
+      where user_id='10000000-0000-0000-0000-0000000000a5'
+        and kind='commission') <> 1 then
+    raise exception 'commission clear did not notify the provider exactly once';
+  end if;
+
+  begin
+    perform public.clear_service_business_commission(
+      '10000000-0000-0000-0000-000000000099',
+      '20000000-0000-0000-0000-0000000000a5'
+    );
+    raise exception 'duplicate commission clear should report nothing owed';
+  exception when others then
+    if sqlerrm <> 'commission_nothing_owed' then raise; end if;
+  end;
+
+  if (select count(*) from financial_audit_log
+      where actor_id='10000000-0000-0000-0000-000000000099'
+        and action='commission_cleared'
+        and entity_id='20000000-0000-0000-0000-0000000000a5') <> 1 then
+    raise exception 'duplicate commission clear wrote a second audit record';
+  end if;
+end
+$atomic_service_commission_clear$;
