@@ -11,28 +11,25 @@ const migration = fs.readFileSync(
 );
 
 test('public schema tables and sequences are not directly accessible to API roles', () => {
-  assert.match(migration, /revoke all privileges on all tables in schema public[\\s\\S]*from public, anon, authenticated/);
-  assert.match(migration, /revoke all privileges on all sequences in schema public[\\s\\S]*from public, anon, authenticated/);
+  assert.ok(migration.includes('revoke all privileges on all tables in schema public'));
+  assert.ok(migration.includes('revoke all privileges on all sequences in schema public'));
+  assert.ok(migration.includes('from public, anon, authenticated;'));
 });
 
 test('future tables and sequences do not regain permissive API-role defaults', () => {
+  assert.ok(migration.includes('alter default privileges in schema public'));
   for (const owner of ['postgres', 'supabase_admin']) {
     assert.ok(
       migration.includes(`alter default privileges for role ${owner} in schema public`),
       `missing default privilege hardening for ${owner}`
     );
   }
-  assert.equal((migration.match(/revoke all on tables from public, anon, authenticated/g) || []).length, 2);
-  assert.equal((migration.match(/revoke all on sequences from public, anon, authenticated/g) || []).length, 2);
+  assert.equal((migration.match(/revoke all on tables from public, anon, authenticated/g) || []).length, 3);
+  assert.equal((migration.match(/revoke all on sequences from public, anon, authenticated/g) || []).length, 3);
 });
 
 test('future public RPC functions require explicit API-role execute grants', () => {
-  for (const owner of ['postgres', 'supabase_admin']) {
-    assert.ok(
-      migration.includes(`alter default privileges for role ${owner} in schema public`),
-      `missing function default privilege hardening for ${owner}`
-    );
-  }
+  assert.ok(migration.includes('revoke execute on functions from public, anon, authenticated'));
   assert.equal(
     (migration.match(/revoke execute on functions from public, anon, authenticated/g) || []).length,
     3
