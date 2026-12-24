@@ -2200,10 +2200,10 @@ begin
   from pg_default_acl d
   join pg_namespace n on n.oid=d.defaclnamespace
   cross join lateral aclexplode(d.defaclacl) a
-  join pg_roles grantee on grantee.oid=a.grantee
+  left join pg_roles grantee on grantee.oid=a.grantee
   where n.nspname='public'
     and d.defaclobjtype in ('r','S')
-    and grantee.rolname in ('anon','authenticated');
+    and (a.grantee=0 or grantee.rolname in ('anon','authenticated'));
   if unexpected_defaults <> 0 then
     raise exception 'public schema default ACL still grants API roles % table/sequence privileges',unexpected_defaults;
   end if;
