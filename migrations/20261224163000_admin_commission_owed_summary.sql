@@ -30,6 +30,15 @@ begin
   where cr.mode::text = 'provider_collects'
     and not coalesce(cr.settled,false)
     and not coalesce(cr.voided,false)
+    and (
+      b.marketplace::text <> 'services'
+      or exists (
+        select 1 from public.service_bookings sb
+        where sb.id = cr.booking_id
+          and sb.business_id = cr.business_id
+          and sb.status::text = 'completed'
+      )
+    )
   group by cr.business_id,b.name,b.marketplace
   order by sum(cr.commission_kobo) desc, cr.business_id;
 end
