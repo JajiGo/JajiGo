@@ -18,6 +18,7 @@ function makeDb(tables, calls = [], errors = {}) {
         eq(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         is(column, value) { filters.push([column, value]); calls.push([table, column, value]); return query; },
         in(column, values) { filters.push([column, values]); calls.push([table, column, values]); return query; },
+        gte(column, value) { calls.push([table, column, value]); return query; },
         order() { return query; },
         limit(value) { max = value; return query; },
         maybeSingle() {
