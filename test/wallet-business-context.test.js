@@ -191,3 +191,11 @@ test('admin payment settings reject a failed financial audit write', async () =>
     error => error.message === 'financial audit write failed'
   );
 });
+
+test('payment mode fails closed when its setting cannot be read', async () => {
+  const db = makeDb({}, [], {
+    platform_settings: { message: 'payment mode read failed' }
+  });
+  const route = harness(db).get('GET /api/payments/mode');
+  await assert.rejects(route(request(), response()), error => error.message === 'payment mode read failed');
+});
