@@ -98,7 +98,12 @@ test('shop wallet reads only the selected business wallet', async () => {
     wallet_transactions: [{ wallet_id: 'wallet-a', kind: 'sale', amount_kobo: 200, created_at: '2026-01-01' }],
     commission_records: [{ business_id: 'shop-a', gross_kobo: 200, commission_kobo: 20, mode: 'jajigo_collects', settled: true }],
     platform_settings: [{ key: 'min_withdrawal_kobo', value: 50000 }]
-  }, calls);
+  }, calls, {
+    get_business_wallet_commission_summary: {
+      data: [{ total_sales_kobo: 200, commission_paid_kobo: 20, commission_owed_kobo: 0 }],
+      error: null
+    }
+  });
   const route = harness(db).get('GET /api/wallet');
   const res = response();
 
@@ -107,9 +112,12 @@ test('shop wallet reads only the selected business wallet', async () => {
   assert.equal(res.body.available_kobo, 200);
   assert.equal(res.body.pending_kobo, 100);
   assert.equal(res.body.total_sales_kobo, 200);
+  assert.equal(res.body.commission_paid_kobo, 20);
+  assert.equal(res.body.commission_owed_kobo, 0);
+  assert.ok(calls.some(call => call[0] === 'rpc' && call[1] === 'get_business_wallet_commission_summary' && call[2].p_business === 'shop-a'));
   assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-a'));
   assert.ok(calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'owner_id' && value === 'owner-1'));
-  assert.ok(calls.some(([table, column, value]) => table === 'commission_records' && column === 'business_id' && value === 'shop-a'));
+  assert.ok(!calls.some(call => call[0] === 'commission_records'));
   assert.ok(!calls.some(([table, column, value]) => table === 'wallet_accounts' && column === 'business_id' && value === 'shop-b'));
 });
 
