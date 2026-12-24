@@ -2151,6 +2151,7 @@ declare
   unexpected_tables bigint;
   unexpected_sequences bigint;
   unexpected_defaults bigint;
+  unexpected_function_defaults bigint;
 begin
   select count(*) into unexpected_tables
   from pg_class c
@@ -2202,7 +2203,31 @@ begin
     and d.defaclobjtype in ('r','S')
     and grantee.rolname in ('anon','authenticated');
   if unexpected_defaults <> 0 then
-    raise exception 'public schema default ACL still grants API roles % privileges',unexpected_defaults;
+    raise exception 'public schema default ACL still grants API roles % table/sequence privileges',unexpected_defaults;
+  end if;
+
+  select count(*) into unexpected_function_defaults
+  from pg_default_acl d
+  join pg_namespace n on n.oid=d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) a
+  join pg_roles grantee on grantee.oid=a.grantee
+  where n.nspname='public'
+    and d.defaclobjtype='f'
+    and grantee.rolname in ('anon','authenticated');
+  if unexpected_function_defaults <> 0 then
+    raise exception 'public schema default ACL still grants API roles % function execute privileges',unexpected_function_defaults;
+  end if;
+
+  if has_function_privilege('anon','public.record_service_commission()','EXECUTE')
+     or has_function_privilege('authenticated','public.record_service_commission()','EXECUTE')
+     or has_function_privilege('anon','public.release_order_earnings()','EXECUTE')
+     or has_function_privilege('authenticated','public.release_order_earnings()','EXECUTE') then
+    raise exception 'trigger-only SECURITY DEFINER functions remain directly executable';
+  end if;
+
+  if has_function_privilege('anon','public.current_role_of_user()','EXECUTE')
+     or not has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE') then
+    raise exception 'current_role_of_user execute grants are incorrect';
   end if;
 
   if not has_table_privilege('service_role','public.wallet_accounts','SELECT')
