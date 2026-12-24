@@ -374,8 +374,9 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Admin: withdrawals ----------
   app.get('/api/admin/withdrawals', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, bank_code, account_number, account_name, status, admin_note, created_at, paid_at, transfer_status, transfer_reference, transfer_code, wallet_accounts(business_id, businesses(name), profiles(full_name, phone))')
+    const { data, error } = await db.from('withdrawal_requests').select('id, amount_kobo, bank_name, bank_code, account_number, account_name, status, admin_note, created_at, paid_at, transfer_status, transfer_reference, transfer_code, wallet_accounts(business_id, businesses(name), profiles(full_name, phone))')
       .order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
     res.json({ payouts_enabled: PAYOUTS_ENABLED, withdrawals: data || [] });
   }));
   app.post('/api/admin/withdrawals/:id/initiate-transfer', requireAuth, requireRole('admin'), limiter, wrap(async (req, res) => {
@@ -782,7 +783,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- Admin: payment settings ----------
   app.get('/api/admin/payment-settings', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('platform_settings').select('key, value').in('key', ['payment_mode_shopping', 'commission_percent_shopping']);
+    const { data, error } = await db.from('platform_settings').select('key, value').in('key', ['payment_mode_shopping', 'commission_percent_shopping']);
+    if (error) throw error;
     const m = Object.fromEntries((data || []).map((x) => [x.key, x.value]));
     res.json({ mode: m.payment_mode_shopping || 'jajigo_collects', commission_percent: Number(m.commission_percent_shopping ?? 10), paystack_configured: !!KEY });
   }));
