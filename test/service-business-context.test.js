@@ -67,6 +67,38 @@ test('provider earnings fail closed when the database aggregate fails',async()=>
  const route=setup(db).get('GET /api/provider/earnings');
  await assert.rejects(route(req('service-a'),res()),e=>e.message==='service earnings unavailable');
 });
+test('admin commission clearing uses one atomic database transaction',async()=>{
+ const calls=[];
+ const db=makeDb({},calls,{data:{ok:true,total_kobo:2500,records:3},error:null});
+ const route=setup(db).get('POST /api/admin/commissions/clear');
+ const request=req();
+ request.user.id='admin-1';
+ request.body={business_id:'20000000-0000-0000-0000-000000000001'};
+ const out=res();
+ await route(request,out);
+ assert.deepEqual(out.body,{ok:true,total_kobo:2500,records:3});
+ assert.ok(calls.some(call=>call[0]==='rpc'&&call[1]==='clear_service_business_commission'&&call[2].p_admin==='admin-1'&&call[2].p_business===request.body.business_id));
+});
+
+test('admin commission clearing fails closed when the database transaction fails',async()=>{
+ const db=makeDb({},[],{data:null,error:{message:'audit insert failed'}});
+ const route=setup(db).get('POST /api/admin/commissions/clear');
+ const request=req();
+ request.user.id='admin-1';
+ request.body={business_id:'20000000-0000-0000-0000-000000000001'};
+ await assert.rejects(route(request,res()),e=>e.message==='audit insert failed');
+});
+
+test('atomic commission clear migration updates ledger status, audit and notification in one function',()=>{
+ const migration=fs.readFileSync(path.join(__dirname,'..','migrations','20261224160000_atomic_service_commission_clear.sql'),'utf8');
+ assert.match(migration,/create or replace function public\.clear_service_business_commission/);
+ assert.match(migration,/p\.role::text = 'admin'/);
+ assert.match(migration,/for update/);
+ assert.match(migration,/update public\.commission_records[\s\S]*not coalesce\(cr\.voided, false\)/);
+ assert.match(migration,/insert into public\.financial_audit_log/);
+ assert.match(migration,/insert into public\.notifications/);
+ assert.match(migration,/grant execute on function public\.clear_service_business_commission[\s\S]*to service_role/);
+});
 test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req('shop-a'),res()),e=>e.status===403);
