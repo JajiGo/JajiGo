@@ -1803,7 +1803,9 @@ insert into commission_records(
  ('70000000-0000-0000-0000-0000000000a4',
   '20000000-0000-0000-0000-0000000000a3',5000,10,500,4500,'provider_collects',false,false),
  ('70000000-0000-0000-0000-0000000000a5',
-  '20000000-0000-0000-0000-0000000000a3',2000,10,200,1800,'provider_collects',false,true);
+  '20000000-0000-0000-0000-0000000000a3',2000,10,200,1800,'provider_collects',false,true),
+ ('70000000-0000-0000-0000-0000000000ab',
+  '20000000-0000-0000-0000-0000000000a3',3000,10,300,2700,'provider_collects',true,false);
 
 do $business_wallet_commission_summary$
 declare result record;
@@ -1813,8 +1815,8 @@ begin
     '10000000-0000-0000-0000-0000000000a3',
     '20000000-0000-0000-0000-0000000000a3'
   );
-  if result.total_sales_kobo <> 15000
-     or result.commission_paid_kobo <> 1500
+  if result.total_sales_kobo <> 18000
+     or result.commission_paid_kobo <> 1300
      or result.commission_owed_kobo <> 500 then
     raise exception 'business wallet commission summary is incorrect: %',row_to_json(result);
   end if;
