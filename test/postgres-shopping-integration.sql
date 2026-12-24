@@ -1939,8 +1939,8 @@ insert into payment_records(id,reference,marketplace,mode,customer_id,order_id,a
   3000,'success','paystack',date_trunc('year', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'),
  ('80000000-0000-4000-8000-0000000000a4','integration-customer-summary-4','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b4',
-  9000,'initialized','paystack',now());
-,('80000000-0000-4000-8000-0000000000a5','integration-customer-summary-5','shopping','jajigo_collects',
+  9000,'initialized','paystack',now()),
+ ('80000000-0000-4000-8000-0000000000a5','integration-customer-summary-5','shopping','jajigo_collects',
   '10000000-0000-0000-0000-0000000000a1','90000000-0000-0000-0000-0000000000b5',
   99000,'success','paystack',now() + interval '1 day');
 
