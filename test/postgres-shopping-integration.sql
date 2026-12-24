@@ -1911,12 +1911,12 @@ insert into businesses(id,owner_id,marketplace,name) values
 insert into commission_records(
   id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,booking_id
 ) values
- ('70000000-0000-0000-0000-0000000000a9',
-  '20000000-0000-0000-0000-0000000000a5',7000,10,700,6300,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000a9'),
- ('70000000-0000-0000-0000-0000000000aa',
-  '20000000-0000-0000-0000-0000000000a5',3000,10,300,2700,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000aa'),
- ('70000000-0000-0000-0000-0000000000ab',
-  '20000000-0000-0000-0000-0000000000a5',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000ab');
+ ('70000000-0000-0000-0000-0000000000b4',
+  '20000000-0000-0000-0000-0000000000a5',7000,10,700,6300,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000b4'),
+ ('70000000-0000-0000-0000-0000000000b5',
+  '20000000-0000-0000-0000-0000000000a5',3000,10,300,2700,'provider_collects',false,false,'90000000-0000-0000-0000-0000000000b5'),
+ ('70000000-0000-0000-0000-0000000000b6',
+  '20000000-0000-0000-0000-0000000000a5',1000,10,100,900,'provider_collects',false,true,'90000000-0000-0000-0000-0000000000b6');
 
 do $atomic_service_commission_clear$
 declare result jsonb;
@@ -1936,7 +1936,7 @@ begin
     raise exception 'commission clear did not settle exactly the eligible rows';
   end if;
   if (select count(*) from commission_records
-      where id='70000000-0000-0000-0000-0000000000ab' and not settled and voided) <> 1 then
+      where id='70000000-0000-0000-0000-0000000000b6' and not settled and voided) <> 1 then
     raise exception 'commission clear changed a voided commission record';
   end if;
   if (select count(*) from financial_audit_log
