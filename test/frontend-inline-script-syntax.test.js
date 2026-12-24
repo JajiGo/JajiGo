@@ -31,7 +31,9 @@ test('shopping discovery exposes real shop categories and filters shops by categ
   assert.match(html, /const shopTypeName=x=>\(x\.provider_business_types&&x\.provider_business_types\.name\)\|\|x\.custom_type\|\|'Local shop'/);
   assert.match(html, /const shopList=shopRows\.filter\(x=>\{/);
   assert.match(html, /data-a=\"shoptype\"/);
-  assert.match(html, /shoptype:\(id\)=>\{S\.shopType=id;route\(\)\}/);
+  assert.match(html, /shoptype:\(id\)=>\{S\.shopType=id;S\.shopRows=null;S\.shopPagination=null;route\(\)\}/);
+  assert.match(html, /while\(S\.shopPagination&&S\.shopPagination\.next_offset!=null&&pages<10/);
+  assert.match(html, /const target=S\.shopType\?S\.shopRows\.filter\(x=>shopTypeName\(x\)\.toLowerCase\(\)===S\.shopType\.toLowerCase\(\)\)\.length\+30:0/);
   assert.match(html, /data-a=\"loadshops\"/);
   assert.match(html, /S\.shopRows=\(S\.shopRows\|\|\[\]\)\.concat\(r\.shops\|\|\[\]\)/);
   assert.match(html, /limit=30&offset=/);

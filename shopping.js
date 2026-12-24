@@ -35,6 +35,32 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     res.json({ categories: data });
   }));
 
+  app.get('/api/shopping/shop-types', wrap(async (req, res) => {
+    const { data: registered, error: registeredError } = await db.from('provider_business_types').select('name')
+      .eq('marketplace', 'shopping').eq('is_active', true).order('name');
+    if (registeredError) throw registeredError;
+    const customRows = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db.from('businesses').select('custom_type')
+        .eq('marketplace', 'shopping').eq('verification', 'approved')
+        .not('custom_type', 'is', null).order('custom_type').order('id', { ascending: true }).range(offset, offset + 499);
+      if (error) throw error;
+      const page = data || [];
+      customRows.push(...page);
+      if (page.length < 500) break;
+    }
+    const names = new Set();
+    (registered || []).forEach((row) => {
+      const name = String(row.name || '').trim();
+      if (name) names.add(name);
+    });
+    customRows.forEach((row) => {
+      const name = String(row.custom_type || '').trim();
+      if (name) names.add(name);
+    });
+    res.json({ shop_types: [...names].sort((a, b) => a.localeCompare(b)) });
+  }));
+
   app.get('/api/shopping/shops', wrap(async (req, res) => {
     const requestedLimit = Number.parseInt(req.query.limit, 10);
     const requestedOffset = Number.parseInt(req.query.offset, 10);
@@ -42,7 +68,7 @@ module.exports = function shopping({ app, db, requireAuth, requireRole, wrap, va
     const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(1000000, requestedOffset)) : 0;
     let q = db.from('businesses').select(SHOP_FIELDS, { count: 'exact' })
       .eq('marketplace', 'shopping').eq('verification', 'approved')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false }).order('id', { ascending: true });
     const rawTerm = req.query.q == null ? '' : String(req.query.q).trim();
     const term = rawTerm ? escapeLike(rawTerm).slice(0, 80) : '';
     if (rawTerm && !term) return res.json({ shops: [], pagination: { limit: pageSize, offset, total: 0, has_more: false, next_offset: null } });

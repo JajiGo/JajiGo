@@ -34,6 +34,7 @@ test('shop discovery applies bounded pagination and reports the next page', asyn
   assert.equal(out.body.shops.length, 20);
   assert.deepEqual(out.body.pagination, { limit: 20, offset: 20, total: 70, has_more: true, next_offset: 40 });
   assert.ok(calls.some(x => x[0] === 'range' && x[1] === 20 && x[2] === 39));
+  assert.ok(calls.some(x => x[0] === 'order' && x[1] === 'id' && x[2]?.ascending === true));
 });
 
 test('shop discovery searches shop name, address, and custom category', async () => {
