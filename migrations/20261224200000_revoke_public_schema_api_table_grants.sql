@@ -24,4 +24,12 @@ alter default privileges for role supabase_admin in schema public
 alter default privileges for role supabase_admin in schema public
   revoke all on sequences from public, anon, authenticated;
 
+-- SECURITY DEFINER/RPC functions must opt in to execution grants explicitly.
+-- Existing RLS helper functions retain their current ACLs; this changes only
+-- defaults for functions created later by either schema-owner role.
+alter default privileges for role postgres in schema public
+  revoke execute on functions from public, anon, authenticated;
+alter default privileges for role supabase_admin in schema public
+  revoke execute on functions from public, anon, authenticated;
+
 commit;
