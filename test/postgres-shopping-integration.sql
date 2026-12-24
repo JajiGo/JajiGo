@@ -177,6 +177,7 @@ $business_commission_summary$;
 \i migrations/20261224170000_customer_payment_summary.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
+\i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
 
 do $unpolicyed_table_acl$
 declare t text;
