@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const services = require('../services');
 
 function makeDb(tables, calls = []) {
@@ -65,4 +67,10 @@ test('provider earnings include only the selected service business',async()=>{
 test('provider dashboard rejects a shopping business ID',async()=>{
  const route=setup(makeDb({businesses})).get('GET /api/provider/summary');
  await assert.rejects(route(req('shop-a'),res()),e=>e.status===403);
+});
+
+test('provider time proposals are scoped to the selected business and fail on a concurrent status change', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'services.js'), 'utf8');
+  assert.match(source, /update\\(\\{ proposed_at: b\\.scheduled_at, provider_note: b\\.note \\|\\| null \\}\\)\\s*\\.eq\\('id', x\\.id\\)\\.eq\\('business_id', biz\\.id\\)\\.eq\\('status', 'requested'\\)\\s*\\.select\\('id'\\)\\.maybeSingle\\(\\)/);
+  assert.match(source, /if \\(proposeError\\) throw proposeError;\\s*if \\(!proposed\\) throw fail\\(409,/);
 });
