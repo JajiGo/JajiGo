@@ -44,6 +44,3 @@ test('shop type catalog fails closed when either source query fails', async () =
   await assert.rejects(() => route({ query: {} }, res()), /database unavailable/);
 });
 
-Array.prototype.includesEqual = function(key, value) {
-  return this.some(item => item[0] === 'eq' && item[1] === key && item[2] === value);
-};
