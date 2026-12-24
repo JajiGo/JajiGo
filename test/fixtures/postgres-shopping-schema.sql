@@ -335,3 +335,11 @@ begin
   end loop;
 end
 $unpolicyed_table_fixture$;
+
+
+-- Minimal service booking shape for provider earnings aggregate integration.
+create table public.service_bookings (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null,
+  status text not null
+);
