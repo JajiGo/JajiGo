@@ -774,13 +774,14 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
     });
   }));
   app.get('/api/wallet/customer', requireAuth, wrap(async (req, res) => {
-    const { data, error } = await db.from('payment_records').select('amount_kobo, channel, verified_at, order_id, status').eq('customer_id', req.user.id).eq('status', 'success').order('verified_at', { ascending: false }).limit(100);
+    const { data, error } = await db.rpc('get_customer_payment_summary', {
+      p_customer: req.user.id
+    });
     if (error) throw error;
-    const d = new Date(Date.now() + 3600000);                       // Nigeria time
-    const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 3600000;
-    const month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 3600000, year = Date.UTC(d.getUTCFullYear(), 0, 1) - 3600000;
-    const tot = (from) => (data || []).filter((p) => new Date(p.verified_at).getTime() >= from).reduce((s, p) => s + p.amount_kobo, 0);
-    res.json({ today_kobo: tot(day), month_kobo: tot(month), year_kobo: tot(year), payments: (data || []).slice(0, 20) });
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw fail(503, 'Customer payment summary is temporarily unavailable. Please retry.');
+    }
+    res.json(data);
   }));
 
   // ---------- Admin: read-only pending wallet reconciliation ----------
