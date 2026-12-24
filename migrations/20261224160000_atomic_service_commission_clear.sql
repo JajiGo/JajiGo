@@ -32,7 +32,11 @@ begin
   with changed as (
     update public.commission_records cr
     set settled = true
-    where cr.business_id = p_business
+    from public.service_bookings sb
+    where sb.id = cr.booking_id
+      and sb.business_id = cr.business_id
+      and sb.status::text = 'completed'
+      and cr.business_id = p_business
       and cr.mode::text = 'provider_collects'
       and not coalesce(cr.settled, false)
       and not coalesce(cr.voided, false)
