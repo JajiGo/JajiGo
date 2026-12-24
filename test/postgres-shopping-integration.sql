@@ -1439,7 +1439,7 @@ begin
   end if;
 
   result := public.record_paystack_withdrawal_event(
-    repeat('a',64),'transfer.failed','jajigo_wd_late_failure_000010','failed',
+    repeat('5',64),'transfer.failed','jajigo_wd_late_failure_000010','failed',
     1500,'NGN','RCP_test_late_failure','0123456789','044','TRF_test_late_failure','Delayed stale failure'
   );
   if result->>'status' <> 'late_failure_ignored' then
