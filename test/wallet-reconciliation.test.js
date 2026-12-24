@@ -127,3 +127,18 @@ test('admin UI exposes the read-only reconciliation report from commission revie
   assert.ok(html.includes("api('/admin/wallet-available-reconciliation')"));
   assert.ok(html.includes('Unclassified entries:'));
 });
+
+test('business wallet summary aggregates all non-voided commission records and enforces owner scope', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261224150000_business_wallet_commission_summary.sql'),
+    'utf8'
+  );
+  assert.match(migration, /create or replace function public\.get_business_wallet_commission_summary/);
+  assert.match(migration, /b\.id = p_business[\s\S]*b\.owner_id = p_owner[\s\S]*b\.marketplace::text = 'shopping'/);
+  assert.match(migration, /sum\(cr\.gross_kobo\)/);
+  assert.match(migration, /sum\(cr\.commission_kobo\)/);
+  assert.match(migration, /cr\.mode::text = 'provider_collects'[\s\S]*not coalesce\(cr\.settled, false\)/);
+  assert.match(migration, /and not coalesce\(cr\.voided, false\)/);
+  assert.match(migration, /revoke all on function public\.get_business_wallet_commission_summary/);
+  assert.match(migration, /grant execute on function public\.get_business_wallet_commission_summary/);
+});
