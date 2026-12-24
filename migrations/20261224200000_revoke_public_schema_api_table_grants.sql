@@ -11,25 +11,32 @@ revoke all privileges on all tables in schema public
 revoke all privileges on all sequences in schema public
   from public, anon, authenticated;
 
--- Supabase currently has permissive default ACLs for both migration/object
--- owner roles. Revoke defaults as well, so newly created objects do not
--- silently regain direct API-role grants.
-alter default privileges for role postgres in schema public
+-- Harden defaults for the role applying this migration. This works in local
+-- PostgreSQL integration tests as well as hosted migration environments.
+alter default privileges in schema public
   revoke all on tables from public, anon, authenticated;
-alter default privileges for role postgres in schema public
+alter default privileges in schema public
   revoke all on sequences from public, anon, authenticated;
-
-alter default privileges for role supabase_admin in schema public
-  revoke all on tables from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke all on sequences from public, anon, authenticated;
-
--- SECURITY DEFINER/RPC functions must opt in to execution grants explicitly.
--- Existing RLS helper functions retain their current ACLs; this changes only
--- defaults for functions created later by either schema-owner role.
-alter default privileges for role postgres in schema public
+alter default privileges in schema public
   revoke execute on functions from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke execute on functions from public, anon, authenticated;
+
+-- Production has used both postgres and supabase_admin as public-schema
+-- object owners. Revoke their defaults when those roles exist; local test
+-- clusters intentionally do not need to create hosted Supabase roles.
+do $default_acl_hardening$
+begin
+  if exists (select 1 from pg_roles where rolname = 'postgres') then
+    execute 'alter default privileges for role postgres in schema public revoke all on tables from public, anon, authenticated';
+    execute 'alter default privileges for role postgres in schema public revoke all on sequences from public, anon, authenticated';
+    execute 'alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated';
+  end if;
+
+  if exists (select 1 from pg_roles where rolname = 'supabase_admin') then
+    execute 'alter default privileges for role supabase_admin in schema public revoke all on tables from public, anon, authenticated';
+    execute 'alter default privileges for role supabase_admin in schema public revoke all on sequences from public, anon, authenticated';
+    execute 'alter default privileges for role supabase_admin in schema public revoke execute on functions from public, anon, authenticated';
+  end if;
+end
+$default_acl_hardening$;
 
 commit;
