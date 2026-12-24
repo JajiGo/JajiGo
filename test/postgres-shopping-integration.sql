@@ -140,6 +140,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261224150000_business_wallet_commission_summary.sql
 \i migrations/20261224153000_service_business_earnings_summary.sql
 \i migrations/20261224160000_atomic_service_commission_clear.sql
+\i migrations/20261224163000_admin_commission_owed_summary.sql
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 
@@ -1869,3 +1870,56 @@ begin
   end if;
 end
 $atomic_service_commission_clear$;
+
+-- Admin owed report aggregates every eligible commission row and excludes
+-- settled and voided records without relying on REST pagination.
+insert into profiles(id,role) values ('10000000-0000-0000-0000-0000000000a6','provider')
+on conflict(id) do nothing;
+insert into businesses(id,owner_id,marketplace,name,phone) values
+ ('20000000-0000-0000-0000-0000000000a6',
+  '10000000-0000-0000-0000-0000000000a6','shopping','Admin Owed Report Shop','08000000000');
+insert into commission_records(
+ id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided
+) values
+ ('70000000-0000-0000-0000-0000000000ac',
+  '20000000-0000-0000-0000-0000000000a6',10000,10,1000,9000,'provider_collects',false,false),
+ ('70000000-0000-0000-0000-0000000000ad',
+  '20000000-0000-0000-0000-0000000000a6',20000,10,2000,18000,'provider_collects',false,false),
+ ('70000000-0000-0000-0000-0000000000ae',
+  '20000000-0000-0000-0000-0000000000a6',5000,10,500,4500,'provider_collects',true,false),
+ ('70000000-0000-0000-0000-0000000000af',
+  '20000000-0000-0000-0000-0000000000a6',7000,10,700,6300,'provider_collects',false,true);
+
+do $admin_commission_owed_summary$
+declare result record;
+begin
+  select * into result
+  from public.get_admin_commission_owed_summary(
+    '10000000-0000-0000-0000-000000000099'
+  )
+  where business_id='20000000-0000-0000-0000-0000000000a6';
+  if result.business_id is null
+     or result.name <> 'Admin Owed Report Shop'
+     or result.marketplace <> 'shopping'
+     or result.phone <> '08000000000'
+     or result.owed_kobo <> 3000
+     or result.jobs <> 2 then
+    raise exception 'admin commission owed summary is incorrect: %',row_to_json(result);
+  end if;
+
+  begin
+    perform * from public.get_admin_commission_owed_summary(
+      '10000000-0000-0000-0000-0000000000a6'
+    );
+    raise exception 'non-admin was allowed to read commission owed report';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if has_function_privilege('anon','public.get_admin_commission_owed_summary(uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.get_admin_commission_owed_summary(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.get_admin_commission_owed_summary(uuid)','EXECUTE') then
+    raise exception 'admin commission report privileges are incorrect';
+  end if;
+end
+$admin_commission_owed_summary$;
