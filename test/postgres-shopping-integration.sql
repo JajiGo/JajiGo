@@ -2142,3 +2142,74 @@ begin
   end if;
 end
 $customer_payment_summary$;
+
+
+-- API roles must not have direct privileges on public-schema tables or
+-- sequences. The application server uses service_role for data access.
+do $public_schema_api_grants$
+declare
+  unexpected_tables bigint;
+  unexpected_sequences bigint;
+  unexpected_defaults bigint;
+begin
+  select count(*) into unexpected_tables
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public'
+    and c.relkind in ('r','p','v','m','f')
+    and (
+      has_table_privilege('anon',c.oid,'SELECT')
+      or has_table_privilege('anon',c.oid,'INSERT')
+      or has_table_privilege('anon',c.oid,'UPDATE')
+      or has_table_privilege('anon',c.oid,'DELETE')
+      or has_table_privilege('anon',c.oid,'TRUNCATE')
+      or has_table_privilege('anon',c.oid,'REFERENCES')
+      or has_table_privilege('anon',c.oid,'TRIGGER')
+      or has_table_privilege('authenticated',c.oid,'SELECT')
+      or has_table_privilege('authenticated',c.oid,'INSERT')
+      or has_table_privilege('authenticated',c.oid,'UPDATE')
+      or has_table_privilege('authenticated',c.oid,'DELETE')
+      or has_table_privilege('authenticated',c.oid,'TRUNCATE')
+      or has_table_privilege('authenticated',c.oid,'REFERENCES')
+      or has_table_privilege('authenticated',c.oid,'TRIGGER')
+    );
+  if unexpected_tables <> 0 then
+    raise exception 'API roles retain direct privileges on % public-schema tables/views',unexpected_tables;
+  end if;
+
+  select count(*) into unexpected_sequences
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public' and c.relkind='S'
+    and (
+      has_sequence_privilege('anon',c.oid,'USAGE')
+      or has_sequence_privilege('anon',c.oid,'SELECT')
+      or has_sequence_privilege('anon',c.oid,'UPDATE')
+      or has_sequence_privilege('authenticated',c.oid,'USAGE')
+      or has_sequence_privilege('authenticated',c.oid,'SELECT')
+      or has_sequence_privilege('authenticated',c.oid,'UPDATE')
+    );
+  if unexpected_sequences <> 0 then
+    raise exception 'API roles retain direct privileges on % public-schema sequences',unexpected_sequences;
+  end if;
+
+  select count(*) into unexpected_defaults
+  from pg_default_acl d
+  join pg_namespace n on n.oid=d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) a
+  join pg_roles grantee on grantee.oid=a.grantee
+  where n.nspname='public'
+    and d.defaclobjtype in ('r','S')
+    and grantee.rolname in ('anon','authenticated');
+  if unexpected_defaults <> 0 then
+    raise exception 'public schema default ACL still grants API roles % privileges',unexpected_defaults;
+  end if;
+
+  if not has_table_privilege('service_role','public.wallet_accounts','SELECT')
+     or not has_table_privilege('service_role','public.wallet_accounts','INSERT')
+     or not has_table_privilege('service_role','public.wallet_accounts','UPDATE')
+     or not has_table_privilege('service_role','public.wallet_accounts','DELETE') then
+    raise exception 'service_role lost required wallet_accounts access';
+  end if;
+end
+$public_schema_api_grants$;
