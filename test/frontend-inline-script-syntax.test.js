@@ -87,3 +87,10 @@ test('changing explore category clears stale shop search results and pagination'
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(html, /gocat:\(id\)=>\{S\.cat=id;S\.q='';S\.shopRows=null;S\.shopPagination=null;/);
 });
+
+
+test('floating shopping cart remains visible in the premium home design', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /<a class="fl fl-cart" id="flc"/);
+  assert.doesNotMatch(html, /\\.fl-cart\\{display:none\\}/);
+});
