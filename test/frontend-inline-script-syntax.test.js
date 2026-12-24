@@ -76,14 +76,14 @@ test('bottom navigation uses accessible translucent glass styling', () => {
 
 test('shop discovery trusts API text search and only filters locally by category', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const filter = html.match(/const shopList=shopRows\\.filter\\(x=>\\{[\\s\\S]*?\\}\\);/);
+  const filter = html.match(/const shopList=shopRows\.filter\(x=>\{[\s\S]*?\}\);/);
   assert.ok(filter);
   assert.match(filter[0], /matchesType/);
-  assert.doesNotMatch(filter[0], /matchesQuery|S\\.q/);
-  assert.match(html, /encodeURIComponent\\(S\\.q\\)/);
+  assert.doesNotMatch(filter[0], /matchesQuery|S\.q/);
+  assert.match(html, /encodeURIComponent\(S\.q\)/);
 });
 
 test('changing explore category clears stale shop search results and pagination', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.match(html, /gocat:\\(id\\)=>\\{S\\.cat=id;S\\.q='';S\\.shopRows=null;S\\.shopPagination=null;/);
+  assert.match(html, /gocat:\(id\)=>\{S\.cat=id;S\.q='';S\.shopRows=null;S\.shopPagination=null;/);
 });
