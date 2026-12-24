@@ -197,9 +197,9 @@ test('shop wallet fails closed when the selected wallet balance cannot be read',
   await assert.rejects(route(request('shop-a'), response()), error => error.message === 'wallet read failed');
 });
 
-test('customer payment history fails closed when payment records cannot be read', async () => {
+test('customer payment history fails closed when full-history summary cannot be read', async () => {
   const db = makeDb({}, [], {
-    payment_records: { message: 'payment history read failed' }
+    get_customer_payment_summary: { message: 'payment history read failed' }
   });
   const route = harness(db).get('GET /api/wallet/customer');
   await assert.rejects(route(request(), response()), error => error.message === 'payment history read failed');
