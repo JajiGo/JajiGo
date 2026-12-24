@@ -330,5 +330,5 @@ test('shop commission summary distinguishes collected commissions from provider 
     'utf8'
   ).toLowerCase();
   assert.match(migration, /mode::text = 'jajigo_collects'[\s\S]*?or \(cr\.mode::text = 'provider_collects' and coalesce\(cr\.settled, false\)\)/);
-  assert.match(migration, /mode::text = 'provider_collects'[\s\S]*?not coalesce\(cr\.settled, false\)\)/);
+  assert.match(migration, /where cr\.mode::text = 'provider_collects'\s+and not coalesce\(cr\.settled, false\)/);
 });
