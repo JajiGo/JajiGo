@@ -22,7 +22,7 @@ begin
   end if;
 
   return query
-  select cr.business_id, b.name::text, b.marketplace::text, b.phone::text,
+  select cr.business_id, b.name::text, b.marketplace::text, null::text,
     coalesce(sum(cr.commission_kobo),0)::bigint,
     count(*)::bigint
   from public.commission_records cr
@@ -30,7 +30,7 @@ begin
   where cr.mode::text = 'provider_collects'
     and not coalesce(cr.settled,false)
     and not coalesce(cr.voided,false)
-  group by cr.business_id,b.name,b.marketplace,b.phone
+  group by cr.business_id,b.name,b.marketplace
   order by sum(cr.commission_kobo) desc, cr.business_id;
 end
 $function$;
