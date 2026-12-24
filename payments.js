@@ -214,7 +214,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   app.post('/api/payments/initialize', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ order_id: z.string().uuid() }), req.body);
     if ((await paymentMode()) !== 'jajigo_collects') throw fail(400, 'This marketplace collects payment directly. Pay the shop on delivery.');
-    const { data: o } = await db.from('orders').select('id, status, payment_status, total_kobo, credit_applied_kobo, businesses(marketplace)').eq('id', b.order_id).eq('customer_id', req.user.id).maybeSingle();
+    const { data: o, error: orderError } = await db.from('orders').select('id, status, payment_status, total_kobo, credit_applied_kobo, businesses(marketplace)').eq('id', b.order_id).eq('customer_id', req.user.id).maybeSingle();
+    if (orderError) throw orderError;
     if (!o) throw fail(404, 'Order not found');
     if (!o.businesses || o.businesses.marketplace !== 'shopping') throw fail(400, 'Online JajiGo payments are only available for Shopping orders.');
     if (o.payment_status === 'paid') throw fail(400, 'This order is already paid');
@@ -232,7 +233,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- The customer comes back from Paystack: never trust the return, verify it ----------
   app.get('/api/payments/verify/:reference', requireAuth, limiter, wrap(async (req, res) => {
     const ref = String(req.params.reference).slice(0, 80);
-    const { data: p } = await db.from('payment_records').select('reference, status, order_id').eq('reference', ref).eq('customer_id', req.user.id).maybeSingle();
+    const { data: p, error: paymentReadError } = await db.from('payment_records').select('reference, status, order_id').eq('reference', ref).eq('customer_id', req.user.id).maybeSingle();
+    if (paymentReadError) throw paymentReadError;
     if (!p) throw fail(404, 'Payment not found');
     if (p.status === 'success') return res.json({ status: 'success', order_id: p.order_id });
     if (p.status === 'refunded') return res.json({ status: 'refunded', order_id: p.order_id, note: 'This payment was returned to your JajiGo Wallet.' });
@@ -638,11 +640,13 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- Self-check: if the customer paid but the return/webhook was missed, settle it when the order is opened ----------
   app.post('/api/payments/check-order/:orderId', requireAuth, limiter, wrap(async (req, res) => {
     const id = uuid(req.params.orderId);
-    const { data: o } = await db.from('orders').select('id, payment_status').eq('id', id).eq('customer_id', req.user.id).maybeSingle();
+    const { data: o, error: orderReadError } = await db.from('orders').select('id, payment_status').eq('id', id).eq('customer_id', req.user.id).maybeSingle();
+    if (orderReadError) throw orderReadError;
     if (!o) throw fail(404, 'Order not found');
     if (o.payment_status === 'paid') return res.json({ status: 'paid' });
     const since = new Date(Date.now() - 48 * 3600000).toISOString();
-    const { data: list } = await db.from('payment_records').select('reference').eq('order_id', id).eq('status', 'initialized').gte('created_at', since).order('created_at', { ascending: false }).limit(3);
+    const { data: list, error: paymentListError } = await db.from('payment_records').select('reference').eq('order_id', id).eq('status', 'initialized').gte('created_at', since).order('created_at', { ascending: false }).limit(3);
+    if (paymentListError) throw paymentListError;
     let last = 'none';
     for (const p of list || []) {
       try {
