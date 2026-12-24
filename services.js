@@ -349,10 +349,12 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
 
   // ---------- ADMIN: commission owed by sellers and providers who collected the money themselves ----------
   app.get('/api/admin/commissions-owed', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('commission_records').select('business_id, commission_kobo, businesses(name, marketplace, phone)').eq('mode', 'provider_collects').eq('settled', false).eq('voided', false);
-    const by = {};
-    (data || []).forEach((x) => { const o = (by[x.business_id] ||= { business_id: x.business_id, name: x.businesses && x.businesses.name, marketplace: x.businesses && x.businesses.marketplace, phone: x.businesses && x.businesses.phone, owed_kobo: 0, jobs: 0 }); o.owed_kobo += x.commission_kobo; o.jobs++; });
-    res.json({ owed: Object.values(by).sort((a, b) => b.owed_kobo - a.owed_kobo) });
+    const { data, error } = await db.rpc('get_admin_commission_owed_summary', {
+      p_admin: req.user.id
+    });
+    if (error) throw error;
+    if (!Array.isArray(data)) throw fail(503, 'Commission report is temporarily unavailable. Please retry.');
+    res.json({ owed: data });
   }));
   app.post('/api/admin/commissions/clear', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ business_id: z.string().uuid() }), req.body);
