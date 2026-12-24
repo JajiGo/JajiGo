@@ -337,11 +337,14 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
 
   app.get('/api/provider/earnings', requireAuth, wrap(async (req, res) => {
     const b = await myBiz(req);
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, settled, voided').eq('business_id', b.id).not('booking_id', 'is', null);
-    const live = (cr || []).filter((x) => !x.voided), sum = (l, f) => l.reduce((s, x) => s + f(x), 0);
-    const { data: bk } = await db.from('service_bookings').select('status').eq('business_id', b.id);
-    res.json({ jobs_completed: (bk || []).filter((x) => x.status === 'completed').length, jobs_open: (bk || []).filter((x) => OPEN.includes(x.status)).length,
-      total_earned_kobo: sum(live, (x) => x.gross_kobo), commission_owed_kobo: sum(live.filter((x) => !x.settled), (x) => x.commission_kobo), commission_cleared_kobo: sum(live.filter((x) => x.settled), (x) => x.commission_kobo) });
+    const { data, error } = await db.rpc('get_service_business_earnings_summary', {
+      p_owner: req.user.id,
+      p_business: b.id
+    });
+    if (error) throw error;
+    const summary = Array.isArray(data) ? data[0] : data;
+    if (!summary) throw fail(503, 'Provider earnings are temporarily unavailable. Please retry.');
+    res.json(summary);
   }));
 
   // ---------- ADMIN: commission owed by sellers and providers who collected the money themselves ----------
