@@ -223,3 +223,14 @@ test('payment mode fails closed when its setting cannot be read', async () => {
   const route = harness(db).get('GET /api/payments/mode');
   await assert.rejects(route(request(), response()), error => error.message === 'payment mode read failed');
 });
+
+test('seller acceptance guard fails closed when order payment status cannot be read', async () => {
+  const db = makeDb({}, [], { orders: { message: 'seller order payment status read failed' } });
+  const route = harness(db).get('PATCH /api/seller/orders/:id/status');
+  const req = request('', { status: 'accepted' });
+  req.params = { id: '11111111-1111-4111-8111-111111111111' };
+  await assert.rejects(
+    route(req, response(), () => {}),
+    error => error.message === 'seller order payment status read failed'
+  );
+});
