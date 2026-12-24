@@ -15,7 +15,15 @@ function setup({ registered = [], custom = [], registeredError = null, customErr
       not(key, operator, value) { query.filters.push(['not', key, operator, value]); return q; },
       order(key, options) { query.order = [key, options]; return q; },
       limit(value) { query.limit = value; return q; },
-      then(resolve, reject) { calls.push(query); return Promise.resolve(results[table] || { data: [], error: null }).then(resolve, reject); }
+      range(start, end) { query.range = [start, end]; return q; },
+      then(resolve, reject) {
+        calls.push(query);
+        const result = results[table] || { data: [], error: null };
+        const data = query.range && result.data
+          ? result.data.slice(query.range[0], query.range[1] + 1)
+          : result.data;
+        return Promise.resolve({ ...result, data }).then(resolve, reject);
+      }
     };
     return q;
   }};
@@ -44,3 +52,14 @@ test('shop type catalog fails closed when either source query fails', async () =
   await assert.rejects(() => route({ query: {} }, res()), /database unavailable/);
 });
 
+
+
+test('shop type catalog paginates approved custom types beyond the database row cap', async () => {
+  const custom = Array.from({ length: 501 }, (_, i) => ({ custom_type: `Type ${String(i).padStart(3, '0')}` }));
+  custom[500] = { custom_type: 'Zulu specialist' };
+  const { route, calls } = setup({ custom });
+  const out = res();
+  await route({ query: {} }, out);
+  assert.ok(out.body.shop_types.includes('Zulu specialist'));
+  assert.deepEqual(calls.filter(x => x.table === 'businesses').map(x => x.range), [[0, 499], [500, 999]]);
+});
