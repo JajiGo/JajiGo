@@ -29,7 +29,10 @@ begin
   return query
   select
     coalesce(sum(cr.gross_kobo), 0)::bigint,
-    coalesce(sum(cr.commission_kobo), 0)::bigint,
+    coalesce(sum(cr.commission_kobo) filter (
+      where cr.mode::text = 'jajigo_collects'
+         or (cr.mode::text = 'provider_collects' and coalesce(cr.settled, false))
+    ), 0)::bigint,
     coalesce(sum(cr.commission_kobo) filter (
       where cr.mode::text = 'provider_collects'
         and not coalesce(cr.settled, false)
