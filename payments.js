@@ -705,7 +705,8 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
   // ---------- Sellers cannot accept an unpaid order when JajiGo collects the money ----------
   app.patch('/api/seller/orders/:id/status', requireAuth, wrap(async (req, res, next) => {
     if (!req.body || req.body.status !== 'accepted' || !z.string().uuid().safeParse(req.params.id).success) return next();
-    const { data: o } = await db.from('orders').select('payment_status, businesses(owner_id)').eq('id', req.params.id).maybeSingle();
+    const { data: o, error: orderReadError } = await db.from('orders').select('payment_status, businesses(owner_id)').eq('id', req.params.id).maybeSingle();
+    if (orderReadError) throw orderReadError;
     if (o && o.businesses && o.businesses.owner_id === req.user.id && o.payment_status !== 'paid' && (await paymentMode()) === 'jajigo_collects')
       throw fail(400, 'The customer has not paid yet. Wait for payment before accepting.');
     next();
@@ -717,11 +718,16 @@ module.exports = function payments({ app, db, requireAuth, requireRole, wrap, va
       (async () => {
         try {
           if (body && Array.isArray(body.orders) && body.orders.length) {
-            const { data } = await db.from('orders').select('id, payment_status').in('id', body.orders.map((o) => o.id));
+            const { data, error } = await db.from('orders').select('id, payment_status').in('id', body.orders.map((o) => o.id));
+            if (error) throw error;
             const m = Object.fromEntries((data || []).map((x) => [x.id, x.payment_status]));
             body.orders.forEach((o) => { o.payment_status = m[o.id] || 'unpaid'; });
           }
-        } catch (e) { /* show the list anyway */ }
+        } catch (e) {
+          console.error('seller order payment status read failed', e.message);
+          res.status(503);
+          return send({ error: 'Payment status is temporarily unavailable. Please retry.' });
+        }
         send(body);
       })();
       return res;
