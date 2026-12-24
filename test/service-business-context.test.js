@@ -88,3 +88,16 @@ test('service booking transitions retain customer or selected-business ownership
   assert.ok(source.includes('if (error) throw error;'));
   assert.ok(source.includes('if (!updated) throw fail(409,'));
 });
+
+test('service earnings summary migration is owner-scoped, complete and read-only', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '20261224153000_service_business_earnings_summary.sql'),
+    'utf8'
+  );
+  assert.match(migration, /create or replace function public\.get_service_business_earnings_summary/);
+  assert.match(migration, /b\.id = p_business[\s\S]*b\.owner_id = p_owner[\s\S]*b\.marketplace::text = 'services'/);
+  assert.match(migration, /count\(\*\)[\s\S]*status::text = 'completed'/);
+  assert.match(migration, /status::text in \('requested','quoted','accepted','provider_on_the_way','in_progress'\)/);
+  assert.match(migration, /and not coalesce\(cr\.voided, false\)/);
+  assert.match(migration, /grant execute on function public\.get_service_business_earnings_summary[\s\S]*to service_role/);
+});
