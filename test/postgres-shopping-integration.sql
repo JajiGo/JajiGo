@@ -36,8 +36,8 @@ $legacy_seller_rpc_is_disabled$;
 
 -- The first multi-business migration must already reject manual paid status;
 -- there must be no unsafe window before the later Paystack state-machine file.
-insert into profiles(id) values ('10000000-0000-0000-0000-000000000099')
-on conflict do nothing;
+insert into profiles(id,role,is_active) values ('10000000-0000-0000-0000-000000000099','admin',true)
+on conflict (id) do update set role='admin',is_active=true;
 insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo) values
  ('50000000-0000-0000-0000-000000000094',
   '10000000-0000-0000-0000-000000000099',null,0,2000);
