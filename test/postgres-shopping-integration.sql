@@ -1,6 +1,20 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
 
+-- Minimal RLS-helper fixtures so the ACL migration can assert the same
+-- caller grants as production without requiring production policy data.
+create or replace function public.is_admin()
+returns boolean language sql stable security definer
+set search_path to 'public' as $fixture$
+  select false;
+$fixture$;
+
+create or replace function public.owns_business(b uuid)
+returns boolean language sql stable security definer
+set search_path to 'public' as $fixture$
+  select false;
+$fixture$;
+
 -- Dedicated payout RPC actors are database-confirmed admins in this isolated fixture.
 insert into profiles(id,role) values
  ('10000000-0000-0000-0000-000000000001','admin'),
