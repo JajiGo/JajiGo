@@ -518,6 +518,8 @@ begin
     raise exception 'failed multi-order credit left payment records behind';
   end if;
 end $credit_rollback$;
+drop trigger test_fail_late_credit_settlement_trg on public.commission_records;
+drop function public.test_fail_late_credit_settlement();
 
 -- Paid cancellation must roll back when seller pending earnings cannot be reversed.
 insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
