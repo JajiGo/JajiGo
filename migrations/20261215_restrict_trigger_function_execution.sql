@@ -8,6 +8,7 @@ begin;
 
 revoke all on function public.business_approved_notice() from public, anon, authenticated, service_role;
 revoke all on function public.business_id_default() from public, anon, authenticated, service_role;
+revoke all on function public.orders_cancel_money() from public, anon, authenticated, service_role;
 revoke all on function public.profile_welcome() from public, anon, authenticated, service_role;
 revoke all on function public.record_service_commission() from public, anon, authenticated, service_role;
 revoke all on function public.release_order_earnings() from public, anon, authenticated, service_role;
