@@ -41,6 +41,8 @@ create policy test_qualified_admin_profiles on public.profiles
   for select using (public.is_admin());
 create policy test_business_owner_products on public.products
   for select using (owns_business(business_id) or is_admin());
+create policy test_qualified_business_owner_products on public.products
+  for select using (public.owns_business(business_id));
 
 -- Dedicated payout RPC actors are database-confirmed admins in this isolated fixture.
 insert into profiles(id,role) values
@@ -254,6 +256,15 @@ begin
 
   if profile_policy not like '%private.is_admin()%' then
     raise exception 'admin profile policy was not moved to private helper: %',profile_policy;
+  end if;
+  if not exists (
+    select 1 from pg_policy pol
+    join pg_class c on c.oid=pol.polrelid
+    where c.oid='public.products'::regclass
+      and pol.polname='test_qualified_business_owner_products'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.owns_business(business_id)%'
+  ) then
+    raise exception 'schema-qualified owns_business policy was not rewritten to private helper';
   end if;
   if product_policy not like '%private.owns_business(business_id)%'
      or product_policy not like '%private.is_admin()%' then
