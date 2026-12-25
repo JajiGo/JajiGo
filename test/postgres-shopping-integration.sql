@@ -37,6 +37,8 @@ alter table public.profiles enable row level security;
 alter table public.products enable row level security;
 create policy test_admin_profiles on public.profiles
   for select using (id = auth.uid() or is_admin());
+create policy test_qualified_admin_profiles on public.profiles
+  for select using (public.is_admin());
 create policy test_business_owner_products on public.products
   for select using (owns_business(business_id) or is_admin());
 
@@ -235,6 +237,16 @@ begin
   from pg_policy pol
   join pg_class c on c.oid=pol.polrelid
   where c.oid='public.profiles'::regclass and pol.polname='test_admin_profiles';
+  if not exists (
+    select 1 from pg_policy pol
+    join pg_class c on c.oid=pol.polrelid
+    where c.oid='public.profiles'::regclass
+      and pol.polname='test_qualified_admin_profiles'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.is_admin()%'
+  ) then
+    raise exception 'schema-qualified public helper policy was not rewritten to private helper';
+  end if;
+
   select pg_get_expr(pol.polqual, pol.polrelid) into product_policy
   from pg_policy pol
   join pg_class c on c.oid=pol.polrelid
