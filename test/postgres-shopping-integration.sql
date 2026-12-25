@@ -659,6 +659,10 @@ $underpaid_refund$;
 
 -- Withdrawal decisions: a manual paid action is blocked without Paystack proof.
 -- Rejection restores the reserved balance once and is retry-safe.
+insert into profiles(id,role,is_active)
+values ('10000000-0000-0000-0000-000000000103','admin',true)
+on conflict (id) do update set role='admin',is_active=true;
+
 insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
 values ('50000000-0000-0000-0000-000000000103',
         '10000000-0000-0000-0000-000000000103',null,0,0);
