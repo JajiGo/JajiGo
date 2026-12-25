@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const services = require('../services');
 
-function makeDb(tables, calls = []) {
+function makeDb(tables, calls = [], errors = {}) {
   return {
     from(table) {
       const filters = []; let max = Infinity;
@@ -15,8 +15,8 @@ function makeDb(tables, calls = []) {
         order() { return q; },
         limit(n) { max=n; return q; },
         not(k,op,v) { filters.push(r => op === 'is' && v === null ? r[k] != null : true); return q; },
-        maybeSingle() { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r)))[0]||null,error:null}); },
-        then(resolve,reject) { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,max),error:null}).then(resolve,reject); }
+        maybeSingle() { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))[0]||null,error:errors[table]||null}); },
+        then(resolve,reject) { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,max),error:errors[table]||null}).then(resolve,reject); }
       };
       return q;
     }
@@ -154,4 +154,19 @@ test('catering providers receive a food-order workflow separate from event decor
     'Menus & packages',
     'Kitchen schedule',
   ]) assert.ok(html.includes(text), text);
+});
+
+
+test('provider earnings fail closed when commission or booking reads fail', async () => {
+ const dbError = new Error('database read failed');
+ const commissionRoute = setup(makeDb({businesses}, [], {commission_records:dbError})).get('GET /api/provider/earnings');
+ await assert.rejects(commissionRoute(req('20000000-0000-4000-8000-000000000001'),res()), error => error === dbError);
+ const bookingRoute = setup(makeDb({businesses,commission_records:[]}, [], {service_bookings:dbError})).get('GET /api/provider/earnings');
+ await assert.rejects(bookingRoute(req('20000000-0000-4000-8000-000000000001'),res()), error => error === dbError);
+});
+
+test('admin commissions owed fails closed instead of reporting a false zero on query error', async () => {
+ const dbError = new Error('commission read failed');
+ const route = setup(makeDb({}, [], {commission_records:dbError})).get('GET /api/admin/commissions-owed');
+ await assert.rejects(route(req(),res()), error => error === dbError);
 });
