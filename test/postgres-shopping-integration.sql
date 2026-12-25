@@ -1816,15 +1816,12 @@ begin
 end
 $trigger_function_acl$;
 
--- current_role_of_user() is a self-only role lookup, not an RLS policy helper.
--- Anonymous callers receive no useful identity and must not have RPC access.
+-- current_role_of_user() is server-only and is not referenced by RLS policies.
 do $current_role_helper_acl$
 begin
-  if has_function_privilege('anon','public.current_role_of_user()','EXECUTE') then
-    raise exception 'anonymous role can execute current_role_of_user';
-  end if;
-  if not has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE') then
-    raise exception 'authenticated role lost current_role_of_user access';
+  if has_function_privilege('anon','public.current_role_of_user()','EXECUTE')
+     or has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE') then
+    raise exception 'API session roles can execute current_role_of_user';
   end if;
   if not has_function_privilege('service_role','public.current_role_of_user()','EXECUTE') then
     raise exception 'service_role lost current_role_of_user access';
