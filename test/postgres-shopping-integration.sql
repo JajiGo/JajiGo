@@ -1482,7 +1482,7 @@ begin
     'jajigo_wd_late_failure_000010','RCP_test_late_failure',null
   );
   result := public.record_paystack_withdrawal_event(
-    repeat('9',64),'transfer.success','jajigo_wd_late_failure_000010','success',
+    repeat('a',64),'transfer.success','jajigo_wd_late_failure_000010','success',
     1500,'NGN','RCP_test_late_failure','0123456789','044','TRF_test_late_failure',null
   );
   if result->>'status' <> 'success_verified' then
