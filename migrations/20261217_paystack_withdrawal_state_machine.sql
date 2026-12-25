@@ -72,15 +72,16 @@ as $function$
 declare
   wr public.withdrawal_requests;
   actor_role text;
+  actor_active boolean;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
 
-  select role into actor_role
+  select role, is_active into actor_role, actor_active
   from public.profiles
   where id = p_admin
   for share;
 
-  if actor_role is distinct from 'admin' then
+  if actor_role is distinct from 'admin' or actor_active is distinct from true then
     raise exception 'admin_required';
   end if;
   if p_reference is null or p_reference !~ '^[a-z0-9_-]{16,50}$' then raise exception 'invalid_transfer_reference'; end if;
@@ -154,15 +155,16 @@ as $function$
 declare
   wr public.withdrawal_requests;
   actor_role text;
+  actor_active boolean;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
 
-  select role into actor_role
+  select role, is_active into actor_role, actor_active
   from public.profiles
   where id = p_admin
   for share;
 
-  if actor_role is distinct from 'admin' then
+  if actor_role is distinct from 'admin' or actor_active is distinct from true then
     raise exception 'admin_required';
   end if;
   if p_reference is null or nullif(btrim(p_reference),'') is null then
@@ -226,16 +228,17 @@ as $function$
 declare
   wr public.withdrawal_requests;
   actor_role text;
+  actor_active boolean;
   owner uuid;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
 
-  select role into actor_role
+  select role, is_active into actor_role, actor_active
   from public.profiles
   where id = p_admin
   for share;
 
-  if actor_role is distinct from 'admin' then
+  if actor_role is distinct from 'admin' or actor_active is distinct from true then
     raise exception 'admin_required';
   end if;
   if p_reference is null or nullif(btrim(p_reference),'') is null then
@@ -528,6 +531,7 @@ as $function$
 declare
   wr public.withdrawal_requests;
   actor_role text;
+  actor_active boolean;
   owner uuid;
 begin
   if p_action not in ('paid','reject') then raise exception 'bad action'; end if;
@@ -536,12 +540,12 @@ begin
   end if;
   if p_admin is null then raise exception 'admin_required'; end if;
 
-  select role into actor_role
+  select role, is_active into actor_role, actor_active
   from public.profiles
   where id = p_admin
   for share;
 
-  if actor_role is distinct from 'admin' then
+  if actor_role is distinct from 'admin' or actor_active is distinct from true then
     raise exception 'admin_required';
   end if;
 
@@ -601,15 +605,16 @@ as $function$
 declare
   wr public.withdrawal_requests;
   actor_role text;
+  actor_active boolean;
 begin
   if p_admin is null then raise exception 'admin_required'; end if;
 
-  select role into actor_role
+  select role, is_active into actor_role, actor_active
   from public.profiles
   where id = p_admin
   for share;
 
-  if actor_role is distinct from 'admin' then
+  if actor_role is distinct from 'admin' or actor_active is distinct from true then
     raise exception 'admin_required';
   end if;
   if p_reference is null or p_reference !~ '^[A-Za-z0-9_-]{8,100}$' then
