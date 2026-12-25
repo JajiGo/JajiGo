@@ -1,5 +1,13 @@
 -- Minimal PostgreSQL 17 integration schema for the Shopping checkout/refund migrations.
 create schema if not exists extensions;
+create schema if not exists auth;
+create or replace function auth.uid()
+returns uuid
+language sql
+stable
+as $auth_uid_fixture$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$auth_uid_fixture$;
 create extension if not exists pgcrypto with schema extensions;
 
 do $$ begin
@@ -19,7 +27,7 @@ do $$ begin create type public.order_status as enum ('pending','accepted','prepa
 do $type$ begin create type public.pay_mode as enum ('jajigo_collects','provider_collects'); exception when duplicate_object then null; end $type$;
 do $type$ begin create type public.pay_status as enum ('initialized','success','failed','refunded','partially_refunded'); exception when duplicate_object then null; end $type$;
 
-create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer');
+create table public.profiles (id uuid primary key, full_name text not null default 'Test User', role text not null default 'customer', is_active boolean not null default true);
 
 -- Minimal self-role helper so the production ACL migration can be exercised
 -- in this isolated fixture. The integration test checks its grants, not auth.
