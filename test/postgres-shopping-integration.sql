@@ -184,6 +184,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
+\i migrations/20261224143500_atomic_shopping_payment_settings.sql
 \i migrations/20261224150000_business_wallet_commission_summary.sql
 
 -- Commission dashboard must not label provider-collected amounts as paid
@@ -217,6 +218,7 @@ $business_commission_summary$;
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
+\i migrations/20261225_correct_credit_payment_audit_amounts.sql
 \i migrations/20261225110000_restrict_rls_helper_public_execution.sql
 \i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
 
