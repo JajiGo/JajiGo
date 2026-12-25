@@ -15,6 +15,31 @@ set search_path to 'public' as $fixture$
   select false;
 $fixture$;
 
+-- Policies are created against the legacy public helpers; the new migration
+-- must rewrite their expressions without changing their access behavior.
+insert into public.profiles(id,role) values
+ ('10000000-0000-0000-0000-000000000201','customer'),
+ ('10000000-0000-0000-0000-000000000202','admin'),
+ ('10000000-0000-0000-0000-000000000203','customer')
+on conflict (id) do update set role=excluded.role, is_active=true;
+
+insert into public.businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000201','10000000-0000-0000-0000-000000000201','shopping','RLS owner fixture'),
+ ('20000000-0000-0000-0000-000000000202','10000000-0000-0000-0000-000000000203','shopping','RLS other fixture')
+on conflict (id) do nothing;
+
+insert into public.products(id,business_id,name,price_kobo,is_available,is_approved) values
+ ('30000000-0000-0000-0000-000000000201','20000000-0000-0000-0000-000000000201','Owner private fixture',100,false,false),
+ ('30000000-0000-0000-0000-000000000202','20000000-0000-0000-0000-000000000202','Other private fixture',100,false,false)
+on conflict (id) do nothing;
+
+alter table public.profiles enable row level security;
+alter table public.products enable row level security;
+create policy test_admin_profiles on public.profiles
+  for select using (id = auth.uid() or is_admin());
+create policy test_business_owner_products on public.products
+  for select using (owns_business(business_id) or is_admin());
+
 -- Dedicated payout RPC actors are database-confirmed admins in this isolated fixture.
 insert into profiles(id,role) values
  ('10000000-0000-0000-0000-000000000001','admin'),
@@ -193,6 +218,91 @@ $business_commission_summary$;
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
 \i migrations/20261225110000_restrict_rls_helper_public_execution.sql
+\i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
+
+-- Private-schema helper migration must preserve the policy behavior while
+-- removing SECURITY DEFINER implementations from the exposed public schema.
+do $private_rls_helper_migration$
+declare
+  profile_policy text;
+  product_policy text;
+  public_is_admin_definer boolean;
+  public_owns_business_definer boolean;
+begin
+  select pg_get_expr(pol.polqual, pol.polrelid) into profile_policy
+  from pg_policy pol
+  join pg_class c on c.oid=pol.polrelid
+  where c.oid='public.profiles'::regclass and pol.polname='test_admin_profiles';
+  select pg_get_expr(pol.polqual, pol.polrelid) into product_policy
+  from pg_policy pol
+  join pg_class c on c.oid=pol.polrelid
+  where c.oid='public.products'::regclass and pol.polname='test_business_owner_products';
+
+  if profile_policy not like '%private.is_admin()%' then
+    raise exception 'admin profile policy was not moved to private helper: %',profile_policy;
+  end if;
+  if product_policy not like '%private.owns_business(business_id)%'
+     or product_policy not like '%private.is_admin()%' then
+    raise exception 'business product policy was not moved to private helpers: %',product_policy;
+  end if;
+
+  select prosecdef into public_is_admin_definer
+  from pg_proc where oid='public.is_admin()'::regprocedure;
+  select prosecdef into public_owns_business_definer
+  from pg_proc where oid='public.owns_business(uuid)'::regprocedure;
+  if public_is_admin_definer or public_owns_business_definer then
+    raise exception 'public compatibility helpers must be SECURITY INVOKER';
+  end if;
+  if not has_schema_privilege('authenticated','private','USAGE')
+     or not has_function_privilege('authenticated','private.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','private.owns_business(uuid)','EXECUTE')
+     or has_function_privilege('anon','private.is_admin()','EXECUTE')
+     or has_function_privilege('anon','private.owns_business(uuid)','EXECUTE') then
+    raise exception 'private RLS helper schema/function grants are incorrect';
+  end if;
+end
+$private_rls_helper_migration$;
+
+grant select on public.profiles, public.products to authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000201',false);
+set role authenticated;
+do $private_rls_owner_behavior$
+begin
+  if (select count(*) from public.products where id in (
+      '30000000-0000-0000-0000-000000000201',
+      '30000000-0000-0000-0000-000000000202')) <> 1 then
+    raise exception 'business owner RLS access changed after private helper migration';
+  end if;
+  if (select count(*) from public.profiles where id in (
+      '10000000-0000-0000-0000-000000000201',
+      '10000000-0000-0000-0000-000000000202',
+      '10000000-0000-0000-0000-000000000203')) <> 1 then
+    raise exception 'own-profile RLS access changed after private helper migration';
+  end if;
+end
+$private_rls_owner_behavior$;
+reset role;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000202',false);
+set role authenticated;
+do $private_rls_admin_behavior$
+begin
+  if (select count(*) from public.products where id in (
+      '30000000-0000-0000-0000-000000000201',
+      '30000000-0000-0000-0000-000000000202')) <> 2 then
+    raise exception 'admin product RLS access changed after private helper migration';
+  end if;
+  if (select count(*) from public.profiles where id in (
+      '10000000-0000-0000-0000-000000000201',
+      '10000000-0000-0000-0000-000000000202',
+      '10000000-0000-0000-0000-000000000203')) <> 3 then
+    raise exception 'admin profile RLS access changed after private helper migration';
+  end if;
+end
+$private_rls_admin_behavior$;
+reset role;
+revoke select on public.profiles, public.products from authenticated;
+
 
 do $unpolicyed_table_acl$
 declare t text;
