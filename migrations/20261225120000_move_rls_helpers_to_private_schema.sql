@@ -89,18 +89,18 @@ begin
     from pg_policy pol
     join pg_class c on c.oid = pol.polrelid
     join pg_namespace n on n.oid = c.relnamespace
-    where coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') ~* '\\m(is_admin|owns_business)\\s*\\('
-       or coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') ~* '\\m(is_admin|owns_business)\\s*\\('
+    where coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') ~* '\m(is_admin|owns_business)\s*\('
+       or coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') ~* '\m(is_admin|owns_business)\s*\('
   loop
     using_sql := case when p.using_expr is null then null else
       regexp_replace(
-        regexp_replace(p.using_expr, '\\mis_admin\\s*\\(', 'private.is_admin(', 'gi'),
-        '\\mowns_business\\s*\\(', 'private.owns_business(', 'gi'
+        regexp_replace(p.using_expr, '\mis_admin\s*\(', 'private.is_admin(', 'gi'),
+        '\mowns_business\s*\(', 'private.owns_business(', 'gi'
       ) end;
     check_sql := case when p.check_expr is null then null else
       regexp_replace(
-        regexp_replace(p.check_expr, '\\mis_admin\\s*\\(', 'private.is_admin(', 'gi'),
-        '\\mowns_business\\s*\\(', 'private.owns_business(', 'gi'
+        regexp_replace(p.check_expr, '\mis_admin\s*\(', 'private.is_admin(', 'gi'),
+        '\mowns_business\s*\(', 'private.owns_business(', 'gi'
       ) end;
 
     alter_sql := format('alter policy %I on %I.%I', p.policy_name, p.schema_name, p.table_name);
