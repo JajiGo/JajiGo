@@ -95,7 +95,10 @@ begin
     using_sql := case when p.using_expr is null then null else
       regexp_replace(
         regexp_replace(
-          regexp_replace(p.using_expr, '\mpublic\.is_admin\s*\(', 'private.is_admin(', 'gi'),
+          regexp_replace(
+            regexp_replace(p.using_expr, '\mpublic\.is_admin\s*\(', 'private.is_admin(', 'gi'),
+            '\mpublic\.owns_business\s*\(', 'private.owns_business(', 'gi'
+          ),
           '(^|[^.[:alnum:]_])is_admin\s*\(', '\1private.is_admin(', 'gi'
         ),
         '(^|[^.[:alnum:]_])owns_business\s*\(', '\1private.owns_business(', 'gi'
@@ -103,7 +106,10 @@ begin
     check_sql := case when p.check_expr is null then null else
       regexp_replace(
         regexp_replace(
-          regexp_replace(p.check_expr, '\mpublic\.is_admin\s*\(', 'private.is_admin(', 'gi'),
+          regexp_replace(
+            regexp_replace(p.check_expr, '\mpublic\.is_admin\s*\(', 'private.is_admin(', 'gi'),
+            '\mpublic\.owns_business\s*\(', 'private.owns_business(', 'gi'
+          ),
           '(^|[^.[:alnum:]_])is_admin\s*\(', '\1private.is_admin(', 'gi'
         ),
         '(^|[^.[:alnum:]_])owns_business\s*\(', '\1private.owns_business(', 'gi'
