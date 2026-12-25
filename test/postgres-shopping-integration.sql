@@ -478,6 +478,22 @@ insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,to
 values
  ('62000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pending','pickup',5000,5000,'unpaid'),
  ('62000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pending','pickup',7777,7777,'unpaid');
+-- Deterministically fail the second order's commission write after the first order
+-- has settled. This exercises transaction rollback without relying on a fixture
+-- implementation that earlier migrations replace.
+create or replace function public.test_fail_late_credit_settlement()
+returns trigger language plpgsql as $test$
+begin
+  if new.gross_kobo = 7777 then
+    raise exception 'TEST_SETTLEMENT_FAILURE';
+  end if;
+  return new;
+end;
+$test$;
+create trigger test_fail_late_credit_settlement_trg
+before insert on public.commission_records
+for each row execute function public.test_fail_late_credit_settlement();
+
 do $credit_rollback$
 begin
   begin
