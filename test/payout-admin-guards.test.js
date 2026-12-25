@@ -27,7 +27,7 @@ function functionBody(name) {
 test('all payout RPCs require an active admin inside the database function', () => {
   for (const name of payoutFunctions) {
     const body = functionBody(name);
-    assert.match(body, /select role, is_active into actor_role, actor_active[\\s\\S]*?from public\\.profiles[\\s\\S]*?where id = p_admin[\\s\\S]*?for share/);
+    assert.match(body, /select role, is_active into actor_role, actor_active[\s\S]*?from public\.profiles[\s\S]*?where id = p_admin[\s\S]*?for share/);
     assert.match(body, /actor_role is distinct from 'admin'/);
     assert.match(body, /actor_active is distinct from true/);
     assert.match(body, /raise exception 'admin_required'/);
