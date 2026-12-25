@@ -1371,7 +1371,7 @@ $manual_reject$;
 insert into withdrawal_requests(
   id,wallet_id,amount_kobo,bank_name,bank_code,account_number,account_name
 ) values (
-  '81000000-0000-0000-0000-000000000009',
+  '81000000-0000-0000-0000-000000000011',
   '50000000-0000-0000-0000-000000000004',
   2000,'Test Bank','044','0123456789','Test Account'
 );
@@ -1382,12 +1382,12 @@ do $uncreated_transfer$
 declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
-    '81000000-0000-0000-0000-000000000009',
+    '81000000-0000-0000-0000-000000000011',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_uncreated_000008','RCP_test_uncreated',null
   );
   result := public.release_uncreated_withdrawal_transfer(
-    '81000000-0000-0000-0000-000000000009',
+    '81000000-0000-0000-0000-000000000011',
     '10000000-0000-0000-0000-000000000001',
     'jajigo_wd_uncreated_000008','Paystack insufficient balance; verify returned not found'
   );
@@ -1397,7 +1397,7 @@ begin
   end if;
   begin
     perform public.release_uncreated_withdrawal_transfer(
-      '81000000-0000-0000-0000-000000000009',
+      '81000000-0000-0000-0000-000000000011',
       '10000000-0000-0000-0000-000000000001',
       'jajigo_wd_uncreated_000008','Duplicate release'
     );
