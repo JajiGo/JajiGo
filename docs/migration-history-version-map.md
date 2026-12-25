@@ -32,7 +32,7 @@ The connected production project currently reports these 19 applied migrations, 
 
 The SQL source files for these 19 historical versions are not present in the current repository tree. Do not invent replacement historical SQL, mark them applied without evidence, or reset the remote ledger.
 
-## Proposed unique versions for the 16 branch migrations
+## Proposed unique versions for the 17 branch migrations
 
 The proposed versions preserve the branch's intended application order and are all later than the production ledger. They are identifiers for a future reviewed migration layout, not yet installed Supabase CLI migration files.
 
@@ -54,13 +54,14 @@ The proposed versions preserve the branch's intended application order and are a
 | 20261221190000 | migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql |
 | 20261225100000 | migrations/20261225_correct_credit_payment_audit_amounts.sql |
 | 20261225110000 | migrations/20261225110000_restrict_rls_helper_public_execution.sql |
+| 20261225120000 | migrations/20261225120000_move_rls_helpers_to_private_schema.sql |
 
 ## Required migration-tracking decision
 
 Before production release, choose one of these controlled approaches:
 
 1. Reconstruct and restore the 19 historical migration source files from a trusted backup/source repository, then move the branch migrations into a standard Supabase migration directory using the proposed unique versions and validate the full history against a restored database.
-2. If historical source cannot be recovered, approve a documented baseline strategy with an explicit schema-diff review against a fresh production backup. The baseline must preserve the remote ledger and prove that each of the 16 branch migrations is applied exactly once. Do not manually edit `supabase_migrations.schema_migrations` without a reviewed, repeatable procedure.
+2. If historical source cannot be recovered, approve a documented baseline strategy with an explicit schema-diff review against a fresh production backup. The baseline must preserve the remote ledger and prove that each of the 17 branch migrations is applied exactly once. Do not manually edit `supabase_migrations.schema_migrations` without a reviewed, repeatable procedure.
 
 A production restore rehearsal is mandatory before either approach is used against the live project.
 
