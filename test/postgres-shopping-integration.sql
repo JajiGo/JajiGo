@@ -927,19 +927,19 @@ declare result jsonb;
 begin
   result := public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000001',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_success_000001','RCP_test_success',null
   );
   if result->>'status' <> 'prepared' then raise exception 'first transfer preparation failed: %',result; end if;
   result := public.set_withdrawal_transfer_state(
     '81000000-0000-0000-0000-000000000001',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_success_000001','otp','TRF_test_success'
   );
   if result->>'status' <> 'otp' then raise exception 'OTP state was not persisted: %',result; end if;
   result := public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000001',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_success_000001','RCP_test_success',null
   );
   if result->>'status' <> 'already_prepared' then raise exception 'same transfer preparation was not idempotent: %',result; end if;
@@ -992,7 +992,7 @@ declare
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000010',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_retry_nonfinal_004','RCP_test_retry',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1041,7 +1041,7 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000002',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_failure_000002','RCP_test_failure',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1082,7 +1082,7 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000003',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_reverse_000003','RCP_test_reverse',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1123,7 +1123,7 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000004',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_mismatch_000004','RCP_test_mismatch',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1139,7 +1139,7 @@ begin
   begin
     perform public.decide_withdrawal(
       '81000000-0000-0000-0000-000000000004',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000099',
       'reject','Manual review'
     );
     raise exception 'manual rejection should be blocked while transfer is pending';
@@ -1172,7 +1172,7 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000005',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_unknown_000005','RCP_test_unknown',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1183,7 +1183,7 @@ begin
   begin
     perform public.decide_withdrawal(
       '81000000-0000-0000-0000-000000000005',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000099',
       'reject','Manual review'
     );
     raise exception 'unknown transfer must not be manually rejected';
@@ -1234,18 +1234,18 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000007',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_monotonic_000007','RCP_test_monotonic',null
   );
   perform public.set_withdrawal_transfer_state(
     '81000000-0000-0000-0000-000000000007',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_monotonic_000007','otp','TRF_test_monotonic'
   );
   begin
     perform public.set_withdrawal_transfer_state(
       '81000000-0000-0000-0000-000000000007',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000099',
       'jajigo_wd_monotonic_000007','pending','TRF_test_monotonic'
     );
     raise exception 'OTP state must not regress to pending';
@@ -1279,7 +1279,7 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000009',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_retry_000009','RCP_test_retry',null
   );
   result := public.record_paystack_withdrawal_event(
@@ -1326,7 +1326,7 @@ declare result jsonb;
 begin
   result := public.decide_withdrawal(
     '81000000-0000-0000-0000-000000000006',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'reject','Beneficiary details need correction'
   );
   if result->>'status' <> 'reject' then raise exception 'manual rejection failed: %',result; end if;
@@ -1339,7 +1339,7 @@ begin
   begin
     perform public.decide_withdrawal(
       '81000000-0000-0000-0000-000000000006',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000099',
       'reject','Duplicate rejection'
     );
     raise exception 'second manual rejection should fail';
@@ -1369,12 +1369,12 @@ declare result jsonb;
 begin
   perform public.prepare_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000008',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_uncreated_000008','RCP_test_uncreated',null
   );
   result := public.release_uncreated_withdrawal_transfer(
     '81000000-0000-0000-0000-000000000008',
-    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000099',
     'jajigo_wd_uncreated_000008','Paystack insufficient balance; verify returned not found'
   );
   if result->>'status' <> 'funds_released' then raise exception 'uncreated transfer reservation was not released: %',result; end if;
@@ -1384,7 +1384,7 @@ begin
   begin
     perform public.release_uncreated_withdrawal_transfer(
       '81000000-0000-0000-0000-000000000008',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000099',
       'jajigo_wd_uncreated_000008','Duplicate release'
     );
     raise exception 'uncreated transfer reservation was released twice';
