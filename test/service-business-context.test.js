@@ -15,7 +15,7 @@ function makeDb(tables, calls = [], errors = {}) {
         order() { return q; },
         limit(n) { max=n; return q; },
         not(k,op,v) { filters.push(r => op === 'is' && v === null ? r[k] != null : true); return q; },
-        maybeSingle() { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))[0]||null,error:errors[table]||null}); },
+        maybeSingle() { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r)))[0]||null,error:errors[table]||null}); },
         then(resolve,reject) { return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,max),error:errors[table]||null}).then(resolve,reject); }
       };
       return q;
