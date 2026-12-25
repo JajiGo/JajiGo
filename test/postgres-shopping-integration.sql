@@ -178,6 +178,7 @@ $business_commission_summary$;
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
+\i migrations/20261225110000_restrict_rls_helper_public_execution.sql
 
 do $unpolicyed_table_acl$
 declare t text;
@@ -2279,8 +2280,21 @@ begin
   end if;
 
   if has_function_privilege('anon','public.current_role_of_user()','EXECUTE')
-     or not has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE') then
-    raise exception 'current_role_of_user execute grants are incorrect';
+     or has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE')
+     or not has_function_privilege('service_role','public.current_role_of_user()','EXECUTE') then
+    raise exception 'current_role_of_user must be service_role-only';
+  end if;
+
+  if has_function_privilege('anon','public.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','public.is_admin()','EXECUTE')
+     or not has_function_privilege('service_role','public.is_admin()','EXECUTE') then
+    raise exception 'is_admin must be callable by authenticated RLS policies and service_role only';
+  end if;
+
+  if has_function_privilege('anon','public.owns_business(uuid)','EXECUTE')
+     or not has_function_privilege('authenticated','public.owns_business(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.owns_business(uuid)','EXECUTE') then
+    raise exception 'owns_business must be callable by authenticated RLS policies and service_role only';
   end if;
 
   if not has_table_privilege('service_role','public.wallet_accounts','SELECT')
