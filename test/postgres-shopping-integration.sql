@@ -1955,6 +1955,7 @@ begin
   foreach fn in array array[
     'public.business_approved_notice()',
     'public.business_id_default()',
+    'public.orders_cancel_money()',
     'public.profile_welcome()',
     'public.record_service_commission()',
     'public.release_order_earnings()',
