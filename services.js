@@ -358,16 +358,22 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
 
   app.get('/api/provider/earnings', requireAuth, wrap(async (req, res) => {
     const b = await myBiz(req);
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, settled, voided').eq('business_id', b.id).not('booking_id', 'is', null);
-    const live = (cr || []).filter((x) => !x.voided), sum = (l, f) => l.reduce((s, x) => s + f(x), 0);
-    const { data: bk } = await db.from('service_bookings').select('status').eq('business_id', b.id);
-    res.json({ jobs_completed: (bk || []).filter((x) => x.status === 'completed').length, jobs_open: (bk || []).filter((x) => OPEN.includes(x.status)).length,
+    const { data: cr, error: commissionError } = await db.from('commission_records').select('gross_kobo, commission_kobo, settled, voided').eq('business_id', b.id).not('booking_id', 'is', null);
+    if (commissionError) throw commissionError;
+    if (!Array.isArray(cr)) throw new Error('provider_earnings_commission_query_failed');
+    const live = cr.filter((x) => !x.voided), sum = (l, f) => l.reduce((s, x) => s + f(x), 0);
+    const { data: bk, error: bookingError } = await db.from('service_bookings').select('status').eq('business_id', b.id);
+    if (bookingError) throw bookingError;
+    if (!Array.isArray(bk)) throw new Error('provider_earnings_booking_query_failed');
+    res.json({ jobs_completed: bk.filter((x) => x.status === 'completed').length, jobs_open: bk.filter((x) => OPEN.includes(x.status)).length,
       total_earned_kobo: sum(live, (x) => x.gross_kobo), commission_owed_kobo: sum(live.filter((x) => !x.settled), (x) => x.commission_kobo), commission_cleared_kobo: sum(live.filter((x) => x.settled), (x) => x.commission_kobo) });
   }));
 
   // ---------- ADMIN: commission owed by sellers and providers who collected the money themselves ----------
   app.get('/api/admin/commissions-owed', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('commission_records').select('business_id, commission_kobo, businesses(name, marketplace, phone)').eq('mode', 'provider_collects').eq('settled', false).eq('voided', false);
+    const { data, error } = await db.from('commission_records').select('business_id, commission_kobo, businesses(name, marketplace, phone)').eq('mode', 'provider_collects').eq('settled', false).eq('voided', false);
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('admin_commissions_owed_query_failed');
     const by = {};
     (data || []).forEach((x) => { const o = (by[x.business_id] ||= { business_id: x.business_id, name: x.businesses && x.businesses.name, marketplace: x.businesses && x.businesses.marketplace, phone: x.businesses && x.businesses.phone, owed_kobo: 0, jobs: 0 }); o.owed_kobo += x.commission_kobo; o.jobs++; });
     res.json({ owed: Object.values(by).sort((a, b) => b.owed_kobo - a.owed_kobo) });
