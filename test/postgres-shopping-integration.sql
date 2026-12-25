@@ -148,6 +148,38 @@ values ('80000000-0000-0000-0000-000000000097',
 insert into wallet_transactions(wallet_id,kind,amount_kobo,note)
 values ('50000000-0000-0000-0000-0000000000b2','withdrawal',-500,'Approved withdrawal reservation');
 
+-- Inactive administrators must not approve/reject withdrawals through a service-role RPC.
+insert into profiles(id,role,is_active)
+values ('10000000-0000-0000-0000-000000000104','admin',false)
+on conflict (id) do update set role=excluded.role,is_active=false;
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-0000000000b3',
+        '10000000-0000-0000-0000-000000000104',null,0,0);
+insert into withdrawal_requests(id,wallet_id,amount_kobo,status)
+values ('80000000-0000-0000-0000-000000000098',
+        '50000000-0000-0000-0000-0000000000b3',500,'pending');
+
+do $inactive_admin_withdrawal_guard$
+begin
+  begin
+    perform public.decide_withdrawal(
+      '80000000-0000-0000-0000-000000000098',
+      '10000000-0000-0000-0000-000000000104',
+      'reject','inactive admin must be denied'
+    );
+    raise exception 'inactive admin was allowed to reject a withdrawal';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+  if (select status from withdrawal_requests where id='80000000-0000-0000-0000-000000000098') <> 'pending'
+     or (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-0000000000b3') <> 0
+     or exists(select 1 from wallet_transactions
+               where wallet_id='50000000-0000-0000-0000-0000000000b3') then
+    raise exception 'inactive admin attempt changed withdrawal or wallet ledger';
+  end if;
+end
+$inactive_admin_withdrawal_guard$;
+
 do $approved_withdrawal_rejection$
 declare result jsonb;
 begin
