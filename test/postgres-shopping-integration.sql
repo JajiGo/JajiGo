@@ -1982,3 +1982,69 @@ begin
   end if;
 end
 $provider_commission_reference_reuse$;
+
+
+-- Service-role payout RPCs must independently reject inactive administrators.
+insert into profiles(id,role,is_active)
+values ('10000000-0000-0000-0000-000000000105','admin',false)
+on conflict (id) do update set role='admin',is_active=false;
+
+do $inactive_payout_rpc_admin_guard$
+begin
+  begin
+    perform public.prepare_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000105',
+      '10000000-0000-0000-0000-000000000105',
+      'jajigo_wd_inactive_000105','RCP_inactive',null
+    );
+    raise exception 'inactive admin prepared a payout';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+
+  begin
+    perform public.set_withdrawal_transfer_state(
+      '81000000-0000-0000-0000-000000000105',
+      '10000000-0000-0000-0000-000000000105',
+      'jajigo_wd_inactive_000105','pending',null
+    );
+    raise exception 'inactive admin changed payout state';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+
+  begin
+    perform public.release_uncreated_withdrawal_transfer(
+      '81000000-0000-0000-0000-000000000105',
+      '10000000-0000-0000-0000-000000000105',
+      'jajigo_wd_inactive_000105','inactive admin must be denied'
+    );
+    raise exception 'inactive admin released payout funds';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+
+  begin
+    perform public.decide_withdrawal(
+      '81000000-0000-0000-0000-000000000105',
+      '10000000-0000-0000-0000-000000000105',
+      'reject','inactive admin must be denied'
+    );
+    raise exception 'inactive admin decided a withdrawal';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+
+  begin
+    perform public.record_legacy_paid_withdrawal_verification(
+      '81000000-0000-0000-0000-000000000105',
+      '10000000-0000-0000-0000-000000000105',
+      'LEGACY_INACTIVE_000105','RCP_inactive',null,
+      1000,'NGN','0123456789','044','success'
+    );
+    raise exception 'inactive admin attached legacy payout evidence';
+  exception when others then
+    if sqlerrm <> 'admin_required' then raise; end if;
+  end;
+end
+$inactive_payout_rpc_admin_guard$;
