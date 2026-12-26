@@ -1,6 +1,6 @@
--- Restore order-first settlement serialization after the underpayment
--- migration replaced the corrected function. Preserve actual-charge refunds.
--- Apply only through the reviewed migration plan after an isolated rehearsal.
+-- A verified underpayment must not remain stranded in an initialized payment.
+-- If Paystack confirms a positive NGN charge that is not the exact outstanding
+-- order balance, return the actual charged amount to the customer's wallet once.
 
 begin;
 
@@ -55,10 +55,91 @@ begin
     return jsonb_build_object('status', 'already_settled', 'order_id', pr.order_id);
   end if;
 
-  -- A cancellation may refund one settled payment while another initialized
-  -- attempt remains uncharged. The latter must still be refunded if Paystack
-  -- later confirms a real charge. The payment-row terminal guard above protects
-  -- the same payment from a duplicate refund.
+  if p_amount is null or p_amount <= 0 then
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'payment_amount_invalid', 'payment_records', pr.id::text,
+      jsonb_build_object('expected', pr.amount_kobo, 'paid', p_amount)
+    );
+    return jsonb_build_object('status', 'amount_mismatch', 'order_id', pr.order_id);
+  end if;
+
+  if pr.marketplace::text <> 'shopping'
+     or pr.mode::text <> 'jajigo_collects'
+     or not exists (
+       select 1 from businesses b
+       where b.id = o.business_id and b.marketplace::text = 'shopping'
+     ) then
+    update payment_records
+    set status = 'refunded', verified_at = now(), channel = p_channel, raw_response = p_raw
+    where id = pr.id;
+
+    perform refund_to_wallet(
+      pr.customer_id, p_amount, o.id, pr.id,
+      'unsupported_payment_scope',
+      'Payment could not be applied to this marketplace order'
+    );
+
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'payment_unsupported_scope_refunded', 'payment_records', pr.id::text,
+      jsonb_build_object('order_id', o.id, 'marketplace', pr.marketplace, 'mode', pr.mode, 'refunded_to_wallet', p_amount)
+    );
+
+    return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', pr.order_id);
+  end if;
+
+  if pr.amount_kobo <> p_amount then
+    update payment_records
+    set status = 'refunded',
+        verified_at = now(),
+        channel = p_channel,
+        raw_response = p_raw
+    where id = pr.id;
+
+    perform refund_to_wallet(
+      pr.customer_id, p_amount, o.id, pr.id,
+      'payment_amount_mismatch',
+      'Payment amount did not match the outstanding order balance'
+    );
+
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'payment_amount_mismatch_refunded', 'payment_records', pr.id::text,
+      jsonb_build_object(
+        'order_id', o.id,
+        'expected', pr.amount_kobo,
+        'paid', p_amount,
+        'refunded_to_wallet', p_amount
+      )
+    );
+
+    return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', pr.order_id);
+  end if;
+
+  if exists (
+    select 1 from payment_records
+    where order_id = pr.order_id and status = 'success' and id <> pr.id
+  ) then
+    update payment_records
+    set status = 'refunded', verified_at = now(), channel = p_channel, raw_response = p_raw
+    where id = pr.id;
+
+    perform refund_to_wallet(
+      pr.customer_id, pr.amount_kobo, o.id, pr.id,
+      'duplicate_payment',
+      'Duplicate payment for the same order'
+    );
+
+    insert into financial_audit_log (action, entity, entity_id, details)
+    values (
+      'duplicate_payment_refunded', 'payment_records', pr.id::text,
+      jsonb_build_object('order_id', o.id, 'amount', pr.amount_kobo)
+    );
+
+    return jsonb_build_object('status', 'refunded_to_wallet', 'order_id', o.id);
+  end if;
+
   if o.status in ('cancelled', 'rejected')
      or o.payment_status <> 'unpaid'
      or pr.amount_kobo + o.credit_applied_kobo <> o.total_kobo then
