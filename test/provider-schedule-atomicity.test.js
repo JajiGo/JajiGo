@@ -12,6 +12,7 @@ test('provider schedule route validates real dates and uses one atomic database 
   const route = source.slice(start, end).toLowerCase();
 
   assert.match(route, /validdate/);
+  assert.match(source, /days_off: z\\.array\\(z\\.string\\(\\)\\.regex\\(\\/\\^\\\\d\\{4\\}-\\\\d\\{2\\}-\\\\d\\{2\\}\\$\\/\\)/);
   assert.match(route, /real calendar date/);
   assert.match(route, /db\.rpc\('save_provider_schedule'/);
   assert.doesNotMatch(route, /provider_availability'\)\.upsert/);
