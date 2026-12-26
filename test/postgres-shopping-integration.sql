@@ -511,6 +511,88 @@ begin
 end
 $settled_refund_guard$;
 
+-- A second initialized Paystack attempt must remain settleable after a paid order
+-- is cancelled; its later verified charge must be refunded and audited exactly once.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',4500,0)
+on conflict (owner_id,business_id) do update
+set pending_kobo=4500,available_kobo=0;
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000006',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+
+do $paid_order_abandoned_attempt_late_payment$
+declare
+  abandoned_payment uuid;
+  settled_payment uuid;
+  wallet_before bigint;
+  result jsonb;
+begin
+  insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+  values ('PAID-CANCEL-ABANDONED-1','shopping','60000000-0000-0000-0000-000000000006',
+          '10000000-0000-0000-0000-000000000001',5000,'initialized','jajigo_collects')
+  returning id into abandoned_payment;
+
+  insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+  values ('PAID-CANCEL-SETTLED-2','shopping','60000000-0000-0000-0000-000000000006',
+          '10000000-0000-0000-0000-000000000001',5000,'success','jajigo_collects')
+  returning id into settled_payment;
+
+  insert into commission_records(id,business_id,payment_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,order_id)
+  values ('70000000-0000-0000-0000-000000000006',
+          '20000000-0000-0000-0000-000000000002',settled_payment,5000,10,500,4500,
+          'jajigo_collects',false,false,'60000000-0000-0000-0000-000000000006');
+
+  select available_kobo into wallet_before from wallet_accounts
+  where id='50000000-0000-0000-0000-000000000002';
+
+  perform public.cancel_shopping_order_atomic(
+    '60000000-0000-0000-0000-000000000006',
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000002',
+    'accepted','cancelled','paid order cancellation with abandoned attempt'
+  );
+
+  if (select status from payment_records where id=abandoned_payment) <> 'initialized' then
+    raise exception 'cancellation incorrectly marked an uncharged attempt refunded';
+  end if;
+  if (select status from payment_records where id=settled_payment) <> 'refunded' then
+    raise exception 'cancellation did not close the actually settled payment';
+  end if;
+
+  result := public.settle_payment('PAID-CANCEL-ABANDONED-1',5000,'test','{"amount":5000}'::jsonb);
+  if result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'late abandoned attempt was not refunded: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> wallet_before + 10000 then
+    raise exception 'cancellation refund plus late-attempt refund did not reconcile';
+  end if;
+  if (select count(*) from customer_refunds cr
+      where cr.payment_id=abandoned_payment and cr.order_id='60000000-0000-0000-0000-000000000006'
+        and cr.kind='late_payment' and cr.amount_kobo=5000) <> 1 then
+    raise exception 'late abandoned attempt did not create exactly one late_payment refund';
+  end if;
+  if (select count(*) from financial_audit_log
+      where action='payment_refunded_to_wallet' and entity='payment_records'
+        and entity_id=abandoned_payment::text) <> 1 then
+    raise exception 'late abandoned attempt did not create exactly one audit event';
+  end if;
+
+  result := public.settle_payment('PAID-CANCEL-ABANDONED-1',5000,'test','{"amount":5000}'::jsonb);
+  if result->>'status' <> 'already_settled' then
+    raise exception 'late abandoned attempt replay was not idempotent: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> wallet_before + 10000 then
+    raise exception 'late abandoned attempt replay duplicated the wallet refund';
+  end if;
+end
+$paid_order_abandoned_attempt_late_payment$;
+
 -- Cancellation must reverse pending earnings only from the business's current owner's wallet.
 -- A former owner's historical wallet for the same business must remain untouched.
 insert into profiles(id) values ('10000000-0000-0000-0000-000000000090')
@@ -1597,6 +1679,15 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+
+  update profiles set is_active=false where id='10000000-0000-0000-0000-000000000099';
+  begin
+    perform * from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099');
+    raise exception 'inactive admin was allowed to run pending wallet reconciliation';
+  exception when insufficient_privilege then
+    null;
+  end;
+  update profiles set is_active=true where id='10000000-0000-0000-0000-000000000099';
 
   if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000091') <> 7000 then
     raise exception 'read-only reconciliation modified a wallet balance';
