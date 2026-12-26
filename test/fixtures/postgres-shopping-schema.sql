@@ -277,7 +277,6 @@ begin
   select * into pr from public.payment_records where id = p_payment;
   select * into o from public.orders where id = pr.order_id;
   select * into b from public.businesses where id = o.business_id;
-  if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   update public.orders set payment_status = 'paid', updated_at = now() where id = o.id;
   select coalesce((value #>> '{}')::numeric, 10) into rate from public.platform_settings where key = 'commission_percent_shopping';
   rate := coalesce(rate, 10);
@@ -304,6 +303,7 @@ returns jsonb language plpgsql as $fixture$
 declare o public.orders; pid uuid;
 begin
   select * into o from public.orders where id = p_order and customer_id = p_customer for update;
+  if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   if not found or o.payment_status <> 'unpaid' or o.credit_applied_kobo <> o.total_kobo then
     raise exception 'credit does not cover this order';
   end if;
