@@ -382,8 +382,12 @@ begin
   if not has_schema_privilege('authenticated','private','USAGE')
      or not has_function_privilege('authenticated','private.is_admin()','EXECUTE')
      or not has_function_privilege('authenticated','private.owns_business(uuid)','EXECUTE')
+     or has_schema_privilege('anon','private','USAGE')
      or has_function_privilege('anon','private.is_admin()','EXECUTE')
-     or has_function_privilege('anon','private.owns_business(uuid)','EXECUTE') then
+     or has_function_privilege('anon','private.owns_business(uuid)','EXECUTE')
+     or not has_schema_privilege('service_role','private','USAGE')
+     or not has_function_privilege('service_role','private.is_admin()','EXECUTE')
+     or not has_function_privilege('service_role','private.owns_business(uuid)','EXECUTE') then
     raise exception 'private RLS helper schema/function grants are incorrect';
   end if;
 end
