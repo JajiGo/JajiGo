@@ -302,7 +302,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.put('/api/provider/hours', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ days: z.array(z.object({ weekday: z.number().int().min(0).max(6), start: z.string().regex(HHMM), end: z.string().regex(HHMM) })).max(7),
-      days_off: z.array(z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)).max(60) }), req.body);
+      days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60) }), req.body);
     if (new Set(b.days.map((d) => d.weekday)).size !== b.days.length) throw fail(400, 'Each weekday can only appear once.');
     if (b.days.some((d) => d.end <= d.start)) throw fail(400, 'Closing time must be after opening time.');
     const validDate = (value) => {
