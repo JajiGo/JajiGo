@@ -1,5 +1,13 @@
 -- Minimal PostgreSQL 17 integration schema for the Shopping checkout/refund migrations.
 create schema if not exists extensions;
+create schema if not exists auth;
+create or replace function auth.uid()
+returns uuid
+language sql
+stable
+as $auth_uid_fixture$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$auth_uid_fixture$;
 create extension if not exists pgcrypto with schema extensions;
 
 do $$ begin
