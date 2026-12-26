@@ -2052,3 +2052,99 @@ begin
   end;
 end
 $inactive_payout_rpc_admin_guard$;
+
+-- A successful payment webhook arriving after an unpaid order was cancelled
+-- must refund the actual charge exactly once, with no seller earnings.
+insert into profiles(id) values ('10000000-0000-0000-0000-000000000110')
+on conflict (id) do nothing;
+insert into wallet_accounts(id,owner_id,business_id,available_kobo,pending_kobo)
+values ('50000000-0000-0000-0000-000000000110',
+        '10000000-0000-0000-0000-000000000110',null,0,0);
+insert into orders(
+  id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status
+) values (
+  '63000000-0000-0000-0000-000000000110',
+  '10000000-0000-0000-0000-000000000110',
+  '20000000-0000-0000-0000-000000000001',
+  'pending','pickup',1200,1200,'unpaid'
+);
+insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+values (
+  'LATE-CANCEL-PAYMENT-1','shopping',
+  '63000000-0000-0000-0000-000000000110',
+  '10000000-0000-0000-0000-000000000110',
+  1200,'initialized','jajigo_collects'
+);
+
+select public.cancel_shopping_order_atomic(
+  '63000000-0000-0000-0000-000000000110',
+  '10000000-0000-0000-0000-000000000110',
+  null,'pending','cancelled','customer cancelled before payment'
+);
+
+do $late_payment_cancelled_order$
+declare
+  first_result jsonb;
+  retry_result jsonb;
+begin
+  if (select status from orders where id='63000000-0000-0000-0000-000000000110') <> 'cancelled'
+     or (select payment_status from orders where id='63000000-0000-0000-0000-000000000110') <> 'unpaid' then
+    raise exception 'unpaid cancellation did not preserve the cancelled/unpaid state';
+  end if;
+  if (select status from payment_records where reference='LATE-CANCEL-PAYMENT-1') <> 'initialized' then
+    raise exception 'unpaid cancellation unexpectedly closed the pending provider payment attempt';
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000110') <> 0 then
+    raise exception 'unpaid cancellation credited a refund before a provider charge existed';
+  end if;
+
+  first_result := public.settle_payment('LATE-CANCEL-PAYMENT-1',1200,'test','{"amount":1200}'::jsonb);
+  if first_result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'late successful payment was not refunded to wallet: %',first_result;
+  end if;
+
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000110') <> 1200 then
+    raise exception 'late payment refund did not credit the actual provider charge';
+  end if;
+  if (select status from payment_records where reference='LATE-CANCEL-PAYMENT-1') <> 'refunded' then
+    raise exception 'late payment record was not marked refunded';
+  end if;
+  if (select count(*) from wallet_transactions wt
+      join payment_records pr on pr.id=wt.payment_id
+      where pr.reference='LATE-CANCEL-PAYMENT-1'
+        and wt.wallet_id='50000000-0000-0000-0000-000000000110'
+        and wt.kind='refund' and wt.amount_kobo=1200) <> 1 then
+    raise exception 'late payment did not create exactly one matching wallet refund ledger entry';
+  end if;
+  if (select count(*) from customer_refunds cr
+      join payment_records pr on pr.id=cr.payment_id
+      where pr.reference='LATE-CANCEL-PAYMENT-1'
+        and cr.order_id='63000000-0000-0000-0000-000000000110'
+        and cr.kind='late_payment' and cr.amount_kobo=1200) <> 1 then
+    raise exception 'late payment did not create exactly one late_payment refund record';
+  end if;
+  if (select count(*) from financial_audit_log
+      where action='payment_refunded_to_wallet'
+        and entity='payment_records'
+        and entity_id=(select id::text from payment_records where reference='LATE-CANCEL-PAYMENT-1')) <> 1 then
+    raise exception 'late payment refund did not create exactly one audit event';
+  end if;
+  if exists(select 1 from commission_records where order_id='63000000-0000-0000-0000-000000000110') then
+    raise exception 'cancelled late payment incorrectly created seller earnings';
+  end if;
+
+  retry_result := public.settle_payment('LATE-CANCEL-PAYMENT-1',1200,'test','{"amount":1200}'::jsonb);
+  if retry_result->>'status' <> 'already_settled' then
+    raise exception 'late payment webhook replay was not treated as already settled: %',retry_result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000110') <> 1200
+     or (select count(*) from wallet_transactions wt
+         join payment_records pr on pr.id=wt.payment_id
+         where pr.reference='LATE-CANCEL-PAYMENT-1' and wt.kind='refund') <> 1
+     or (select count(*) from customer_refunds cr
+         join payment_records pr on pr.id=cr.payment_id
+         where pr.reference='LATE-CANCEL-PAYMENT-1' and cr.kind='late_payment') <> 1 then
+    raise exception 'late payment webhook replay duplicated wallet credit or refund records';
+  end if;
+end
+$late_payment_cancelled_order$;
