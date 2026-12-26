@@ -120,8 +120,11 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (!data) throw fail(404, 'Booking not found');
     return data;
   }
-  const move = async (id, from, patch) => {
-    const { data, error } = await db.from('service_bookings').update(patch).eq('id', id).eq('status', from).select('id').maybeSingle();
+  const move = async (id, from, patch, scope) => {
+    let q = db.from('service_bookings').update(patch).eq('id', id).eq('status', from);
+    if (scope?.customer_id) q = q.eq('customer_id', scope.customer_id);
+    if (scope?.business_id) q = q.eq('business_id', scope.business_id);
+    const { data, error } = await q.select('id').maybeSingle();
     if (error) throw fail(400, 'That step is not allowed right now.');
     if (!data) throw fail(409, 'This booking was just updated. Please refresh.');
   };
@@ -129,7 +132,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ reason: z.string().trim().max(300).optional() }), req.body || {});
     const x = await myBooking(req.params.id, req.user.id);
     if (!['requested', 'quoted', 'accepted'].includes(x.status)) throw fail(400, 'This booking can no longer be cancelled here. Please contact the provider.');
-    await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason || 'Cancelled by customer' });
+    await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason || 'Cancelled by customer' }, { customer_id: req.user.id });
     await notify(x.businesses.owner_id, 'Booking cancelled', `${x.service_listings.title}: the customer cancelled.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
@@ -140,7 +143,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const when = b.scheduled_at || x.scheduled_at;
     if (!when) throw fail(400, 'Please choose a date and time for the job.');
     await checkSlot(x.business_id, when);
-    await move(x.id, 'quoted', { status: 'accepted', scheduled_at: when });
+    await move(x.id, 'quoted', { status: 'accepted', scheduled_at: when }, { customer_id: req.user.id });
     await notify(x.businesses.owner_id, 'Quote accepted', `${x.service_listings.title}: the customer accepted your price.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
@@ -149,27 +152,40 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if (x.status !== 'requested' || !x.proposed_at) throw fail(400, 'There is no new time to accept.');
     await checkSlot(x.business_id, x.proposed_at);
     const needsQuote = x.service_listings.quote_required && x.quoted_price_kobo == null;
-    if (needsQuote) await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null }).eq('id', x.id);
-    else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null });
+    if (needsQuote) {
+      const { data: updated, error } = await db.from('service_bookings').update({ scheduled_at: x.proposed_at, proposed_at: null })
+        .eq('id', x.id).eq('customer_id', req.user.id).eq('business_id', x.business_id).eq('status', 'requested')
+        .select('id').maybeSingle();
+      if (error) throw error;
+      if (!updated) throw fail(409, 'Booking changed. Refresh and try again.');
+    } else await move(x.id, 'requested', { status: 'accepted', scheduled_at: x.proposed_at, proposed_at: null }, { customer_id: req.user.id, business_id: x.business_id });
     await notify(x.businesses.owner_id, 'New time accepted', `${x.service_listings.title}: the customer agreed to your time.`, 'booking', '#/provider');
     res.json({ ok: true });
   }));
 
   // ---------- PROVIDER DASHBOARD ----------
-  async function myBiz(uid) {
-    const { data } = await db.from('businesses').select('id, name, verification, on_site_service').eq('owner_id', uid).eq('marketplace', 'services').maybeSingle();
-    if (!data) throw fail(403, 'Register as a service provider first');
-    if (data.verification !== 'approved') throw fail(403, 'Your service account is not approved yet');
-    return data;
+  async function myBiz(req) {
+    const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    let q = db.from('businesses').select('id, name, verification, on_site_service, owner_id, marketplace')
+      .eq('owner_id', req.user.id).eq('marketplace', 'services');
+    if (requestedId) q = q.eq('id', requestedId);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
+    if (error) throw error;
+    const rows = data || [];
+    if (!rows.length) throw fail(403, 'Register as a service provider first, or check your selected business.');
+    if (!requestedId && rows.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Choose a service business using the business selector and try again.');
+    const biz = rows[0];
+    if (biz.verification !== 'approved') throw fail(403, 'Your service account is not approved yet');
+    return biz;
   }
   app.get('/api/provider/summary', requireAuth, wrap(async (req, res) => {
-    const b = await myBiz(req.user.id);
+    const b = await myBiz(req);
     const { data } = await db.from('service_bookings').select('status').eq('business_id', b.id);
     const counts = {}; (data || []).forEach((x) => { counts[x.status] = (counts[x.status] || 0) + 1; });
     res.json({ provider: { id: b.id, name: b.name }, counts });
   }));
   app.get('/api/provider/bookings', requireAuth, wrap(async (req, res) => {
-    const b = await myBiz(req.user.id);
+    const b = await myBiz(req);
     let q = db.from('service_bookings').select('id, status, scheduled_at, proposed_at, at_customer_location, location_text, problem_description, quoted_price_kobo, final_price_kobo, cancel_reason, created_at, service_listings(title, price_kobo, quote_required), profiles(full_name, phone)')
       .eq('business_id', b.id).order('created_at', { ascending: false }).limit(100);
     if (req.query.status) q = q.in('status', String(req.query.status).split(',').slice(0, 8));
@@ -182,7 +198,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const b = validate(z.object({ action: z.enum(['accept', 'reject', 'quote', 'propose_time', 'cancel', 'on_the_way', 'start', 'complete']),
       reason: z.string().trim().max(300).optional(), price_kobo: z.number().int().min(100).max(1000000000).optional(), scheduled_at: z.string().datetime().optional(),
       final_price_kobo: z.number().int().min(100).max(1000000000).optional(), note: z.string().trim().max(300).optional() }), req.body);
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const { data: x } = await db.from('service_bookings').select('id, status, customer_id, scheduled_at, at_customer_location, quoted_price_kobo, service_listings(title, price_kobo, quote_required)')
       .eq('id', uuid(req.params.id)).eq('business_id', biz.id).maybeSingle();
     if (!x) throw fail(404, 'Booking not found');
@@ -192,36 +208,41 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
         if (x.status !== 'requested') throw fail(400, 'Only new requests can be accepted.');
         if (x.service_listings.quote_required && x.quoted_price_kobo == null) throw fail(400, 'Send a price quote first.');
         if (!x.scheduled_at) throw fail(400, 'Propose a time first.');
-        await move(x.id, 'requested', { status: 'accepted' }); await tell('Booking accepted', 'See you then!'); break;
+        await move(x.id, 'requested', { status: 'accepted' }, { business_id: biz.id }); await tell('Booking accepted', 'See you then!'); break;
       case 'reject':
         if (x.status !== 'requested') throw fail(400, 'Only new requests can be rejected.');
         if (!b.reason) throw fail(400, 'Please give a short reason.');
-        await move(x.id, 'requested', { status: 'rejected', cancel_reason: b.reason }); await tell('Booking declined', b.reason); break;
+        await move(x.id, 'requested', { status: 'rejected', cancel_reason: b.reason }, { business_id: biz.id }); await tell('Booking declined', b.reason); break;
       case 'quote':
         if (x.status !== 'requested' || !x.service_listings.quote_required) throw fail(400, 'A quote can only be sent for a new quote request.');
         if (!b.price_kobo) throw fail(400, 'Enter your price.');
-        await move(x.id, 'requested', { status: 'quoted', quoted_price_kobo: b.price_kobo, provider_note: b.note || null }); await tell('You have a price quote', `₦${(b.price_kobo / 100).toLocaleString()}. Open the booking to accept.`); break;
+        await move(x.id, 'requested', { status: 'quoted', quoted_price_kobo: b.price_kobo, provider_note: b.note || null }, { business_id: biz.id }); await tell('You have a price quote', `₦${(b.price_kobo / 100).toLocaleString()}. Open the booking to accept.`); break;
       case 'propose_time':
         if (x.status !== 'requested') throw fail(400, 'You can only suggest a time on a new request.');
         if (!b.scheduled_at) throw fail(400, 'Choose the time to suggest.');
         await checkSlot(biz.id, b.scheduled_at);
-        await db.from('service_bookings').update({ proposed_at: b.scheduled_at, provider_note: b.note || null }).eq('id', x.id).eq('status', 'requested');
+        const { data: proposed, error: proposeError } = await db.from('service_bookings')
+          .update({ proposed_at: b.scheduled_at, provider_note: b.note || null })
+          .eq('id', x.id).eq('business_id', biz.id).eq('status', 'requested')
+          .select('id').maybeSingle();
+        if (proposeError) throw proposeError;
+        if (!proposed) throw fail(409, 'Booking status changed. Refresh and try again.');
         await tell('The provider suggested another time', 'Open the booking to accept it.'); break;
       case 'cancel':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Only confirmed bookings can be cancelled.');
         if (!b.reason) throw fail(400, 'Please give a short reason.');
-        await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason }); await tell('Booking cancelled by the provider', b.reason); break;
+        await move(x.id, x.status, { status: 'cancelled', cancel_reason: b.reason }, { business_id: biz.id }); await tell('Booking cancelled by the provider', b.reason); break;
       case 'on_the_way':
         if (x.status !== 'accepted' || !x.at_customer_location) throw fail(400, 'Only confirmed at-your-place jobs can be marked on the way.');
-        await move(x.id, 'accepted', { status: 'provider_on_the_way' }); await tell('The provider is on the way'); break;
+        await move(x.id, 'accepted', { status: 'provider_on_the_way' }, { business_id: biz.id }); await tell('The provider is on the way'); break;
       case 'start':
         if (!['accepted', 'provider_on_the_way'].includes(x.status)) throw fail(400, 'Accept the booking first.');
-        await move(x.id, x.status, { status: 'in_progress', started_at: new Date().toISOString() }); await tell('Your job has started'); break;
+        await move(x.id, x.status, { status: 'in_progress', started_at: new Date().toISOString() }, { business_id: biz.id }); await tell('Your job has started'); break;
       case 'complete': {
         if (x.status !== 'in_progress') throw fail(400, 'Start the job first.');
         const price = b.final_price_kobo || x.quoted_price_kobo || x.service_listings.price_kobo;
         if (!price) throw fail(400, 'Enter the final price you were paid.');
-        await move(x.id, 'in_progress', { status: 'completed', final_price_kobo: price, completed_at: new Date().toISOString() });
+        await move(x.id, 'in_progress', { status: 'completed', final_price_kobo: price, completed_at: new Date().toISOString() }, { business_id: biz.id });
         await tell('Job completed', `Price: ₦${(price / 100).toLocaleString()}. Please pay the provider directly.`); break; }
     }
     res.json({ ok: true });
@@ -231,14 +252,14 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   const svSchema = z.object({ title: z.string().trim().min(2).max(100), description: z.string().trim().max(800).optional(), price_kobo: z.number().int().min(100).max(1000000000).nullable().optional(),
     quote_required: z.boolean().optional(), duration_minutes: z.number().int().min(5).max(1440).nullable().optional(), is_active: z.boolean().optional() });
   app.get('/api/provider/services', requireAuth, wrap(async (req, res) => {
-    const b = await myBiz(req.user.id);
+    const b = await myBiz(req);
     const { data } = await db.from('service_listings').select('id, title, description, price_kobo, quote_required, duration_minutes, is_active').eq('business_id', b.id).order('created_at');
     res.json({ services: data || [] });
   }));
   app.post('/api/provider/services', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(svSchema, req.body);
     if (!b.quote_required && !b.price_kobo) throw fail(400, 'Enter a price, or tick "Customer requests a quote".');
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const { count } = await db.from('service_listings').select('id', { count: 'exact', head: true }).eq('business_id', biz.id);
     if ((count || 0) >= 30) throw fail(400, 'You can list up to 30 services.');
     const { data, error } = await db.from('service_listings').insert({ ...b, business_id: biz.id }).select('id').single();
@@ -247,13 +268,13 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.patch('/api/provider/services/:id', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(svSchema.partial(), req.body);
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const { data } = await db.from('service_listings').update(b).eq('id', uuid(req.params.id)).eq('business_id', biz.id).select('id').maybeSingle();
     if (!data) throw fail(404, 'Service not found');
     res.json({ ok: true });
   }));
   app.delete('/api/provider/services/:id', requireAuth, wrap(async (req, res) => {
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const { error } = await db.from('service_listings').delete().eq('id', uuid(req.params.id)).eq('business_id', biz.id);
     if (error) { await db.from('service_listings').update({ is_active: false }).eq('id', req.params.id).eq('business_id', biz.id); return res.json({ ok: true, archived: true }); }
     res.json({ ok: true });
@@ -261,7 +282,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
 
   // working hours and days off
   app.get('/api/provider/hours', requireAuth, wrap(async (req, res) => {
-    const b = await myBiz(req.user.id);
+    const b = await myBiz(req);
     const [h, o] = await Promise.all([db.from('provider_availability').select('weekday, start_time, end_time').eq('business_id', b.id).order('weekday'),
       db.from('provider_days_off').select('day').eq('business_id', b.id).gte('day', lagos(new Date().toISOString()).day).order('day')]);
     res.json({ days: (h.data || []).map((x) => ({ weekday: x.weekday, start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5) })), days_off: (o.data || []).map((x) => x.day) });
@@ -271,7 +292,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
       days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60) }), req.body);
     if (new Set(b.days.map((d) => d.weekday)).size !== b.days.length) throw fail(400, 'Each weekday can only appear once.');
     if (b.days.some((d) => d.end <= d.start)) throw fail(400, 'Closing time must be after opening time.');
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     if (b.days.length) await db.from('provider_availability').upsert(b.days.map((d) => ({ business_id: biz.id, weekday: d.weekday, start_time: d.start, end_time: d.end })), { onConflict: 'business_id,weekday' });
     await db.from('provider_availability').delete().eq('business_id', biz.id).not('weekday', 'in', `(${b.days.length ? b.days.map((d) => d.weekday).join(',') : '9'})`);
     if (b.days_off.length) await db.from('provider_days_off').upsert(b.days_off.map((day) => ({ business_id: biz.id, day })), { onConflict: 'business_id,day' });
@@ -283,7 +304,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   const PBUCKET = 'portfolio', PPREFIX = `${SUPABASE_URL}/storage/v1/object/public/${PBUCKET}/`;
   app.post('/api/provider/portfolio/upload-url', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ ext: z.enum(['jpg', 'png', 'webp']) }), req.body);
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const path = `${biz.id}/${crypto.randomUUID()}.${b.ext}`;
     const { data, error } = await db.storage.from(PBUCKET).createSignedUploadUrl(path);
     if (error) throw error;
@@ -291,7 +312,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
   app.post('/api/provider/portfolio', requireAuth, limiter, wrap(async (req, res) => {
     const b = validate(z.object({ image_url: z.string().url(), caption: z.string().trim().max(120).optional() }), req.body);
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     if (!b.image_url.startsWith(PPREFIX + biz.id + '/')) throw fail(400, 'Photos must be uploaded through JajiGo');
     const path = decodeURIComponent(b.image_url.slice(PPREFIX.length));
     if (path.includes('..')) throw fail(400, 'Invalid photo');
@@ -307,7 +328,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     res.status(201).json({ id: data.id });
   }));
   app.delete('/api/provider/portfolio/:id', requireAuth, wrap(async (req, res) => {
-    const biz = await myBiz(req.user.id);
+    const biz = await myBiz(req);
     const { data } = await db.from('portfolio_images').delete().eq('id', uuid(req.params.id)).eq('business_id', biz.id).select('image_url').maybeSingle();
     if (!data) throw fail(404, 'Photo not found');
     if (data.image_url.startsWith(PPREFIX)) await db.storage.from(PBUCKET).remove([decodeURIComponent(data.image_url.slice(PPREFIX.length))]);
@@ -315,29 +336,37 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }));
 
   app.get('/api/provider/earnings', requireAuth, wrap(async (req, res) => {
-    const b = await myBiz(req.user.id);
-    const { data: cr } = await db.from('commission_records').select('gross_kobo, commission_kobo, settled, voided').eq('business_id', b.id).not('booking_id', 'is', null);
-    const live = (cr || []).filter((x) => !x.voided), sum = (l, f) => l.reduce((s, x) => s + f(x), 0);
-    const { data: bk } = await db.from('service_bookings').select('status').eq('business_id', b.id);
-    res.json({ jobs_completed: (bk || []).filter((x) => x.status === 'completed').length, jobs_open: (bk || []).filter((x) => OPEN.includes(x.status)).length,
-      total_earned_kobo: sum(live, (x) => x.gross_kobo), commission_owed_kobo: sum(live.filter((x) => !x.settled), (x) => x.commission_kobo), commission_cleared_kobo: sum(live.filter((x) => x.settled), (x) => x.commission_kobo) });
+    const b = await myBiz(req);
+    const { data, error } = await db.rpc('get_service_business_earnings_summary', {
+      p_owner: req.user.id,
+      p_business: b.id
+    });
+    if (error) throw error;
+    const summary = Array.isArray(data) ? data[0] : data;
+    if (!summary) throw fail(503, 'Provider earnings are temporarily unavailable. Please retry.');
+    res.json(summary);
   }));
 
   // ---------- ADMIN: commission owed by sellers and providers who collected the money themselves ----------
   app.get('/api/admin/commissions-owed', requireAuth, requireRole('admin'), wrap(async (req, res) => {
-    const { data } = await db.from('commission_records').select('business_id, commission_kobo, businesses(name, marketplace, phone)').eq('mode', 'provider_collects').eq('settled', false).eq('voided', false);
-    const by = {};
-    (data || []).forEach((x) => { const o = (by[x.business_id] ||= { business_id: x.business_id, name: x.businesses && x.businesses.name, marketplace: x.businesses && x.businesses.marketplace, phone: x.businesses && x.businesses.phone, owed_kobo: 0, jobs: 0 }); o.owed_kobo += x.commission_kobo; o.jobs++; });
-    res.json({ owed: Object.values(by).sort((a, b) => b.owed_kobo - a.owed_kobo) });
+    const { data, error } = await db.rpc('get_admin_commission_owed_summary', {
+      p_admin: req.user.id
+    });
+    if (error) throw error;
+    if (!Array.isArray(data)) throw fail(503, 'Commission report is temporarily unavailable. Please retry.');
+    res.json({ owed: data });
   }));
   app.post('/api/admin/commissions/clear', requireAuth, requireRole('admin'), wrap(async (req, res) => {
     const b = validate(z.object({ business_id: z.string().uuid() }), req.body);
-    const { data } = await db.from('commission_records').update({ settled: true }).eq('business_id', b.business_id).eq('mode', 'provider_collects').eq('settled', false).eq('voided', false).select('commission_kobo');
-    const total = (data || []).reduce((s, x) => s + x.commission_kobo, 0);
-    if (!data || !data.length) throw fail(404, 'Nothing owed');
-    await log(req.user.id, 'commission_cleared', 'businesses', b.business_id, { records: data.length, total_kobo: total });
-    const { data: biz } = await db.from('businesses').select('owner_id').eq('id', b.business_id).single();
-    await notify(biz.owner_id, 'Commission cleared', `JajiGo received ₦${(total / 100).toLocaleString()}. Thank you!`, 'commission');
-    res.json({ ok: true, total_kobo: total });
+    const { data, error } = await db.rpc('clear_service_business_commission', {
+      p_admin: req.user.id,
+      p_business: b.business_id
+    });
+    if (error) {
+      if (/commission_nothing_owed/.test(error.message)) throw fail(404, 'Nothing owed');
+      if (/commission_business_not_found/.test(error.message)) throw fail(404, 'Services business not found');
+      throw error;
+    }
+    res.json(data || { ok: true });
   }));
 };

@@ -89,13 +89,20 @@ module.exports = function extras({ app, db, requireAuth, requireRole, wrap, vali
   }));
 
   // ---------- SELLER ----------
-  async function myShop(uid) {
-    const { data } = await db.from('businesses').select('*').eq('owner_id', uid).eq('marketplace', 'shopping').maybeSingle();
-    if (!data) throw fail(403, 'Register a Shopping seller business first');
-    return data;
+  async function myShop(req) {
+    const requestedId = String(req.get('x-business-id') || req.query.business_id || req.body?.business_id || '').trim();
+    let q = db.from('businesses').select('*').eq('owner_id', req.user.id).eq('marketplace', 'shopping');
+    if (requestedId) q = q.eq('id', requestedId);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(2);
+    if (error) throw error;
+    const rows = data || [];
+    if (!rows.length) throw fail(403, 'No shop found for this account');
+    if (!requestedId && rows.length > 1) throw fail(409, 'BUSINESS_SELECTION_REQUIRED: Select the business you want to manage.');
+    const business = rows[0];
+    return business;
   }
   app.get('/api/seller/morning', requireAuth, wrap(async (req, res) => {
-    const s = await myShop(req.user.id);
+    const s = await myShop(req);
     const { data: apps } = await db.from('morning_rush_applications').select('status, admin_note, created_at').eq('business_id', s.id).order('created_at', { ascending: false }).limit(1);
     const { data: products } = await db.from('products').select('id, name, is_morning_rush, morning_rush_status').eq('business_id', s.id).order('created_at', { ascending: false });
     res.json({ shop_approved: s.verification === 'approved', approved: s.morning_rush_approved, application: (apps || [])[0] || null, window: await globalWindow(),
@@ -103,7 +110,7 @@ module.exports = function extras({ app, db, requireAuth, requireRole, wrap, vali
       products: products || [] });
   }));
   app.post('/api/seller/morning/apply', requireAuth, wrap(async (req, res) => {
-    const s = await myShop(req.user.id);
+    const s = await myShop(req);
     if (s.verification !== 'approved') throw fail(403, 'Your shop must be approved first');
     if (s.morning_rush_approved) throw fail(400, 'You are already approved for Morning Rush');
     const { data: open } = await db.from('morning_rush_applications').select('id').eq('business_id', s.id).eq('status', 'pending').maybeSingle();
@@ -114,7 +121,7 @@ module.exports = function extras({ app, db, requireAuth, requireRole, wrap, vali
   app.put('/api/seller/morning/settings', requireAuth, wrap(async (req, res) => {
     const b = validate(z.object({ enabled: z.boolean(), paused: z.boolean(), open: z.string().regex(HHMM), close: z.string().regex(HHMM),
       prep_minutes: z.number().int().min(1).max(240), packaging_fee_kobo: z.number().int().min(0).max(1000000), max_orders: z.number().int().min(1).max(1000).nullable() }), req.body);
-    const s = await myShop(req.user.id);
+    const s = await myShop(req);
     if (!s.morning_rush_approved) throw fail(403, 'You are not approved for Morning Rush yet');
     if (toMin(b.open) >= toMin(b.close)) throw fail(400, 'Opening time must be before closing time');
     await db.from('businesses').update({ morning_enabled: b.enabled, morning_paused: b.paused, morning_open: b.open, morning_close: b.close,
@@ -123,10 +130,13 @@ module.exports = function extras({ app, db, requireAuth, requireRole, wrap, vali
   }));
   app.patch('/api/seller/products/:id/morning', requireAuth, wrap(async (req, res) => {
     const b = validate(z.object({ is_morning_rush: z.boolean() }), req.body);
-    const s = await myShop(req.user.id);
+    const s = await myShop(req);
     if (!s.morning_rush_approved) throw fail(403, 'You are not approved for Morning Rush yet');
     // marking as breakfast hides the product until an admin approves the breakfast listing
-    const patch = b.is_morning_rush ? { is_morning_rush: true, morning_rush_status: 'pending', is_approved: false } : { is_morning_rush: false, morning_rush_status: null, is_approved: true };
+    // Disabling Morning Rush must not grant product approval. Approval is an independent admin decision.
+    const patch = b.is_morning_rush
+      ? { is_morning_rush: true, morning_rush_status: 'pending', is_approved: false }
+      : { is_morning_rush: false, morning_rush_status: null };
     const { data } = await db.from('products').update(patch).eq('id', uuid(req.params.id)).eq('business_id', s.id).select('id').maybeSingle();
     if (!data) throw fail(404, 'Product not found');
     res.json({ ok: true });

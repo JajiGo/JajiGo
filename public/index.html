@@ -9,7 +9,7 @@
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:#f7fbf8}
 body{font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:var(--ink);font-size:16px;line-height:1.45;padding-bottom:78px;min-height:100vh;overflow-x:hidden;
-background:radial-gradient(ellipse 90% 42% at -10% 12%,rgba(22,163,74,.11),transparent 72%),radial-gradient(ellipse 85% 38% at 112% 32%,rgba(14,122,79,.09),transparent 74%),linear-gradient(180deg,#fff,#f7fbf8 48%,#fff);background-attachment:fixed}
+background:radial-gradient(ellipse 78% 38% at 0% 0%,rgba(34,197,94,.16),transparent 72%),radial-gradient(ellipse 68% 34% at 100% 18%,rgba(16,185,129,.13),transparent 74%),radial-gradient(ellipse 90% 46% at 50% 100%,rgba(14,122,79,.075),transparent 76%),linear-gradient(155deg,#fbfffc 0%,#f0f8f2 42%,#f8fcf9 76%,#fff 100%);background-attachment:fixed}
 header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 12px;position:sticky;top:0;z-index:20}
 .logo{font-size:24px;font-weight:800;letter-spacing:-1.2px;line-height:1}.logo .j{color:#fff}.logo .go{color:#86efac;position:relative}
 .logo .go:after{content:'\27A4';position:absolute;color:#ff9a3d;font-size:.36em;right:.03em;top:-.78em;transform:rotate(-18deg)}
@@ -176,8 +176,8 @@ main.prov{--g:#0e7a4f;--g2:#08613e;--g3:#e7f4ee}
  --glass-blur:12px;
 }
 body{
- background-color:#f2faf5;
- background-image:radial-gradient(ellipse 90% 42% at -10% 12%,rgba(22,163,74,.15),transparent 72%),radial-gradient(ellipse 85% 38% at 112% 32%,rgba(14,122,79,.12),transparent 74%),linear-gradient(145deg,#f8fcf9 0%,#edf8f1 48%,#f9fcfa 100%);
+ background-color:#f0f8f2;
+ background-image:radial-gradient(ellipse 78% 38% at 0% 0%,rgba(34,197,94,.16),transparent 72%),radial-gradient(ellipse 68% 34% at 100% 18%,rgba(16,185,129,.13),transparent 74%),radial-gradient(ellipse 90% 46% at 50% 100%,rgba(14,122,79,.075),transparent 76%),linear-gradient(155deg,#fbfffc 0%,#f0f8f2 42%,#f8fcf9 76%,#fff 100%);
 }
 header{
  background:linear-gradient(125deg,rgba(8,112,69,.94),rgba(10,92,59,.90));
@@ -334,6 +334,63 @@ header{
  .trust,.whybar{background:#e8f6ed}
 }
 
+/* JAJIGO HOME SURFACE POLISH — mobile-first, no layout changes */
+.gz{
+ background:linear-gradient(128deg,rgba(5,105,66,.98) 0%,rgba(13,139,88,.96) 52%,rgba(5,94,61,.98) 100%);
+ border-bottom:1px solid rgba(255,255,255,.2);
+ box-shadow:0 8px 22px rgba(5,76,48,.12),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.gz-stick{
+ background:linear-gradient(180deg,rgba(7,112,70,.97),rgba(8,122,77,.94));
+ border-bottom:1px solid rgba(255,255,255,.2);
+ box-shadow:0 8px 20px rgba(5,76,48,.12);
+ -webkit-backdrop-filter:blur(16px) saturate(145%);
+ backdrop-filter:blur(16px) saturate(145%);
+}
+.gsearch{
+ border:1px solid rgba(255,255,255,.78);
+ box-shadow:0 8px 20px rgba(3,58,37,.2),inset 0 1px 0 rgba(255,255,255,.9);
+}
+.gsearch:focus-within{
+ border-color:rgba(167,243,208,.95);
+ box-shadow:0 0 0 3px rgba(167,243,208,.2),0 9px 22px rgba(3,58,37,.2),inset 0 1px 0 #fff;
+}
+.gsb{
+ background:linear-gradient(145deg,#15945d,#075d3b);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 3px 8px rgba(3,58,37,.2);
+}
+.gtab{transition:color .18s ease,opacity .18s ease}
+.gtab.on::after{background:linear-gradient(90deg,#bbf7d0,#fff);box-shadow:0 2px 8px rgba(187,247,208,.3)}
+.qb{
+ background:linear-gradient(145deg,rgba(255,255,255,.88),rgba(239,251,244,.78));
+ border-color:rgba(255,255,255,.9);
+ box-shadow:0 8px 20px rgba(7,83,55,.075),inset 0 1px 0 rgba(255,255,255,.95);
+ -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+.qb .qi{
+ background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(210,242,222,.9));
+ border-color:rgba(14,122,79,.12);
+ box-shadow:inset 0 1px 0 #fff,0 4px 10px rgba(14,122,79,.07);
+}
+.scard{
+ background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(242,251,246,.84));
+ border-color:rgba(255,255,255,.92);
+ box-shadow:0 9px 22px rgba(7,83,55,.09),inset 0 1px 0 rgba(255,255,255,.95);
+}
+.mrcard{
+ background:linear-gradient(125deg,rgba(255,249,231,.96),rgba(225,250,235,.92) 72%,rgba(255,255,255,.9));
+ border-color:rgba(255,255,255,.9);
+ box-shadow:0 9px 22px rgba(7,83,55,.09),inset 0 1px 0 rgba(255,255,255,.95);
+}
+@media(hover:hover){
+ .qb,.scard,.mrcard{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+ .qb:hover,.scard:hover,.mrcard:hover{transform:translateY(-2px);box-shadow:0 13px 26px rgba(7,83,55,.13),inset 0 1px 0 rgba(255,255,255,.95)}
+}
+@media(prefers-reduced-motion:reduce){
+ .gtab,.qb,.scard,.mrcard{transition:none!important}
+ .qb:hover,.scard:hover,.mrcard:hover{transform:none}
+}
+
 </style></head><body>
 <div class="jg-ambient-icons" aria-hidden="true"><span class="jg-float-icon jg-fi1">🛍️</span><span class="jg-float-icon jg-fi2">🍔</span><span class="jg-float-icon jg-fi3">🚗</span><span class="jg-float-icon jg-fi4">✂️</span><span class="jg-float-icon jg-fi5">🔧</span><span class="jg-float-icon jg-fi6">🧺</span><span class="jg-float-icon jg-fi7">📦</span><span class="jg-float-icon jg-fi8">🛵</span></div>
 
@@ -341,7 +398,7 @@ header{
 <nav class="tabs"><a href="#/home" data-n="home"><span class="ti">🏠</span>Home</a><a href="#/explore" data-n="explore"><span class="ti">🧭</span>Explore</a><a href="#/me" data-n="me"><span class="ti">👤</span>Profile</a></nav>
 <a class="fl fl-order" id="flo" href="#/orders" aria-label="Track my orders">🛵<span class="fc" id="flob">0</span></a><a class="fl fl-cart" id="flc" href="#/cart" aria-label="Open cart">🛒<span class="fc" id="bd">0</span></a><button class="fl-ai" data-a="ai" aria-label="Ask JajiGo AI">🤖</button>
 <script>
-const S={t:null,u:null,q:'',cat:'',tab:'orders',mode:'login'};
+const S={t:null,u:null,q:'',cat:'',tab:'orders',mode:'login',businessId:localStorage.getItem('j_business_id')||''};
 try{S.t=localStorage.getItem('t');S.u=JSON.parse(localStorage.getItem('u')||'null')}catch(e){}
 const app=document.getElementById('app');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -349,8 +406,9 @@ const naira=k=>'\u20A6'+(k/100).toLocaleString();
 let tt;const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3500)};
 let rp=null;
 const refresh=()=>rp||(rp=(async()=>{try{const r=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:localStorage.getItem('r')})});if(!r.ok)return false;const j=await r.json();S.t=j.access_token;localStorage.setItem('t',S.t);localStorage.setItem('r',j.refresh_token);return true}catch(e){return false}finally{rp=null}})());
-const apiRaw=async(p,o={},retry=true)=>{const r=await fetch('/api'+p,{method:o.method||'GET',headers:Object.assign({'Content-Type':'application/json'},S.t?{Authorization:'Bearer '+S.t}:{}),body:o.body?JSON.stringify(o.body):undefined});const j=await r.json().catch(()=>({}));if(r.status===401&&S.t&&!p.startsWith('/auth/')){if(retry&&localStorage.getItem('r')&&await refresh())return api(p,o,false);A.out()}if(!r.ok)throw new Error(j.error||'Something went wrong');return j};
+const apiRaw=async(p,o={},retry=true)=>{const r=await fetch('/api'+p,{method:o.method||'GET',headers:Object.assign({'Content-Type':'application/json'},S.t?{Authorization:'Bearer '+S.t}:{},S.businessId?{'x-business-id':S.businessId}:{}),body:o.body?JSON.stringify(o.body):undefined});const j=await r.json().catch(()=>({}));if(r.status===401&&S.t&&!p.startsWith('/auth/')){if(retry&&localStorage.getItem('r')&&await refresh())return api(p,o,false);A.out()}if(!r.ok)throw new Error(j.error||'Something went wrong');return j};
 const GC=new Map(),CACHEABLE=['/shopping/categories','/shopping/shops','/shopping/products','/banners','/morning'];
+const resetBusinessContext=()=>{S.businessId='';S.pid=null;S.addBusiness=false;S.tab='orders';S.ptab='requests';localStorage.removeItem('j_business_id');GC.clear()};
 const api=async(p,o={},retry=true)=>{const get=!o.method||o.method==='GET',ck=get&&CACHEABLE.some(x=>p===x||p.startsWith(x+'?'));
 if(ck){const c=GC.get(p);if(c&&Date.now()-c.t<45000)return c.v}
 const v=await apiRaw(p,o,retry);if(ck)GC.set(p,{t:Date.now(),v});else if(!get)GC.clear();return v};
@@ -435,12 +493,12 @@ ${o.status==='delivered'?`<button class="btn" data-a="complete" data-id="${o.id}
 me:async()=>{if(!S.t){const idc=await api('/identity/config').catch(()=>({required:false}));return `<div class="card"><div class="tabs2"><button class="chip ${S.mode==='login'?'on':''}" data-a="mode" data-id="login">Log in</button><button class="chip ${S.mode==='signup'?'on':''}" data-a="mode" data-id="signup">Sign up</button></div>`+
 (S.mode==='login'?field('le','Email','you@email.com','email')+field('lp','Password','Your password','password')+'<button class="btn" data-a="login">Log in</button>'
 :field('sn','Full name','Your name')+field('se','Email','you@email.com','email')+field('sph','Phone','0803…','tel')+field('sp','Password','8+ characters','password')+(idc.required?idFields('sit','sid'):'')+'<button class="btn" data-a="signup">Create account</button>')+'</div>'}
-const d=await api('/me');S.u=d.user;localStorage.setItem('u',JSON.stringify(d.user));const idm=await api('/identity/mine').catch(()=>null);const sh=d.businesses.find(b=>b.marketplace==='shopping'),sv=d.businesses.find(b=>b.marketplace==='services');const stypes=(!sh&&!sv&&S.reg==='svc')?(await api('/business-types?marketplace=services')).types:[];
+const d=await api('/me');S.u=d.user;localStorage.setItem('u',JSON.stringify(d.user));const idm=await api('/identity/mine').catch(()=>null);const businesses=d.businesses||[],sh=businesses.find(b=>b.marketplace==='shopping'),sv=businesses.find(b=>b.marketplace==='services');const stypes=(!businesses.length||S.addBusiness)&&S.reg==='svc'?(await api('/business-types?marketplace=services')).types:[];
 return `<div class="card row"><div class="vlogo">${esc((d.user.full_name||'?')[0].toUpperCase())}</div><div class="g1"><div class="vname">${esc(d.user.full_name)}</div><div class="vmeta">${esc(d.user.email)} · ${esc(d.user.phone)}</div></div>${pill(d.user.role)}</div>
 <div class="card row"><div class="g1"><b>🆔 Your JajiGo ID</b><div class="mut">Quote it if you contact support</div></div><b style="font-size:19px;letter-spacing:1px;color:var(--g)">${esc(d.user.public_id||'')}</b></div>${idm&&(idm.on_file||idm.enabled)?(idm.on_file?`<div class="card row"><div class="g1"><b>🪪 ID on file</b><div class="mut">${esc(idm.label)} ending ${esc(idm.last4)}</div></div><span class="pill">✔</span></div>`:`<div class="card"><b>🪪 Add your ID number</b><div class="mut" style="margin:4px 0 8px">Needed for providers who visit customers. It keeps everyone on JajiGo safe.</div>${idFields('pit','pid')}<button class="btn" data-a="idsave">Save my ID number</button></div>`):''}${d.user.role==='admin'?'<a class="btn" href="#/admin" style="margin-bottom:10px">🛡️ Admin dashboard</a><a class="btn sec" href="#/adminreviews" style="margin-bottom:10px">🛡️ Review moderation</a><a class="btn sec" href="#/adminmorning" style="margin-bottom:10px">🌅 Morning Rush</a><a class="btn sec" href="#/adminbanners" style="margin-bottom:10px">🖼️ Home slider</a><a class="btn sec" href="#/adminpay" style="margin-bottom:10px">💳 Payment settings</a><a class="btn sec" href="#/adminwd" style="margin-bottom:10px">🏦 Withdrawals</a><a class="btn sec" href="#/admincomm" style="margin-bottom:10px">💼 Commission owed</a><a class="btn sec" href="#/admincomplaints" style="margin-bottom:10px">🛟 Complaints</a><a class="btn sec" href="#/adminsvcreviews" style="margin-bottom:10px">🛠️ Service review moderation</a>':''}<a class="btn sec" href="#/orders" style="margin-bottom:10px">📦 My orders</a><a class="btn sec" href="#/bookings" style="margin-bottom:10px">📅 My bookings</a><a class="btn sec" href="#/complaints" style="margin-bottom:10px">🛟 Help &amp; complaints</a><a class="btn sec" href="#/wallet" style="margin-bottom:10px">💰 JajiGo Wallet</a><a class="btn sec" href="#/payments" style="margin-bottom:10px">💳 My payments</a><a class="btn sec" href="#/notifications" style="margin-bottom:10px">🔔 Notifications</a><a class="btn sec" href="#/myreviews" style="margin-bottom:10px">⭐ My reviews</a>
-${sh?`<div class="card"><div class="row"><b>🏪 ${esc(sh.name)}${sh.public_id?` <span class="pill">${esc(sh.public_id)}</span>`:''}</b>${pill(sh.verification)}</div>${sh.rejection_reason?`<div class="mut">Reason: ${esc(sh.rejection_reason)}</div>`:''}${sh.verification==='approved'?'<a class="btn" href="#/seller" style="margin-top:10px">Open seller dashboard</a>':''}</div>`:sv?svcCard(sv):regCard(stypes)}
+${businesses.length?`<h2 class="sec">🏢 My businesses</h2>${businesses.map(b=>`<div class="card"><div class="row"><b>${b.marketplace==='shopping'?'🏪':'🛠️'} ${esc(b.name)}${b.public_id?` <span class="pill">${esc(b.public_id)}</span>`:''}</b>${pill(b.verification)}</div><div class="mut">${b.marketplace==='shopping'?'Shopping business':'Services business'} · ${b.verification==='approved'?'Approved':b.verification==='rejected'?'Application rejected':'Under review'}</div>${b.rejection_reason?`<div class="mut">Reason: ${esc(b.rejection_reason)}</div>`:''}<button class="btn sec" data-a="bizselect" data-id="${esc(b.id)}" style="margin-top:10px">${S.businessId===b.id?'✓ Selected business':'Select this business'}</button>${b.verification==='approved'?`<button class="btn" data-a="bizopen" data-id="${esc(b.id)}" data-marketplace="${b.marketplace}" style="margin-top:8px">Open ${b.marketplace==='shopping'?'seller':'provider'} dashboard</button>`:''}</div>`).join('')}${S.addBusiness?regCard(stypes):'<button class="btn sec" data-a="regopen" style="margin-bottom:10px">＋ Add another business</button>'}`:regCard(stypes)}
 <button class="btn sec" data-a="out">Log out</button>`},
-seller:async()=>{const s=await api('/seller/summary');const c=s.order_counts;
+seller:async()=>{const pick=await businessPicker('shopping');if(pick)return pick;const s=await api('/seller/summary');const c=s.order_counts;
 const head=`<div class="card"><b>🏪 ${esc(s.shop.name)}</b><div><a href="#/complaints" style="color:var(--g);font-weight:700;text-decoration:none;font-size:13px">🛟 Complaints about my shop ›</a></div></div><div class="statgrid"><div class="stat"><div class="sv">${naira(s.total_sales_kobo)}</div><div class="sl">Total sales</div></div><div class="stat"><div class="sv">${c.pending||0}</div><div class="sl">New orders</div></div></div>
 <div class="card" style="padding:12px;margin-top:12px"><div style="font-size:12px;font-weight:800;color:var(--mut);margin-bottom:9px;text-transform:uppercase;letter-spacing:.06em">Manage your shop</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px"><button class="chip ${S.tab==='orders'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="orders">📥 Orders</button><button class="chip ${S.tab==='products'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="products">📦 Products</button><button class="chip ${S.tab==='reviews'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="reviews">⭐ Reviews</button><button class="chip ${S.tab==='shop'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="shop">🏪 Shop page</button></div><div style="font-size:12px;font-weight:800;color:var(--mut);margin:16px 0 9px;text-transform:uppercase;letter-spacing:.06em">Business tools</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px"><button class="chip ${S.tab==='analytics'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="analytics">📊 Analytics</button><button class="chip ${S.tab==='customers'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="customers">👥 Customers</button><button class="chip ${S.tab==='promotions'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="promotions">🔥 Promotions</button><button class="chip ${S.tab==='morning'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="morning">🌅 Morning Rush</button><button class="chip ${S.tab==='wallet'?'on':''}" style="min-height:48px;width:100%;white-space:normal" data-a="tab" data-id="wallet">💰 Wallet</button></div></div>`;
 if(S.tab==='morning')return head+await sellerMorning();
@@ -490,12 +548,14 @@ admin:async()=>{const d=await api('/admin/businesses');return `<h2 class="sec" s
 const acts=o=>{const b=(s,t,c)=>`<button class="btn sm ${c||''}" data-a="st" data-id="${o.id}" data-s="${s}">${t}</button>`;
 return {pending:b('accepted','Accept')+b('rejected','Reject','warn'),accepted:b('preparing','Preparing'),preparing:b('ready','Ready'),ready:(o.fulfilment==='delivery'?b('on_the_way','On the way'):'')+b('delivered','Delivered'),on_the_way:b('delivered','Delivered')}[o.status]||''};
 
+const checkoutRequestKey=fingerprint=>{let saved=null;try{saved=JSON.parse(sessionStorage.getItem('jg_checkout_request_key')||'null')}catch(_){}if(!saved||saved.fingerprint!==fingerprint||!saved.key){let k;if(crypto.randomUUID)k=crypto.randomUUID();else{const b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');k=h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}saved={key:k,fingerprint};sessionStorage.setItem('jg_checkout_request_key',JSON.stringify(saved))}return saved.key};
+const clearCheckoutRequestKey=()=>sessionStorage.removeItem('jg_checkout_request_key');
 const A={
 search:()=>{S.q=val('q');if(location.hash.indexOf('#/explore')!==0)location.hash='#/explore';else route()},cat:(id)=>{S.cat=id;route()},tab:(id)=>{S.tab=id;route()},orderfilter:(id)=>{S.orderFilter=id;route()},mode:(id)=>{S.mode=id;route()},
-add:async id=>{if(need())return;const c=await api('/shopping/cart');const q=((c.items.find(i=>i.product_id===id)||{}).quantity||0)+1;await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:q}});promoTrack(id,'add_to_cart');toast('Added to cart');badge(true)},
-qty:async(id,el)=>{await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:Number(el.dataset.q)}});route()},
-order:async()=>{const f=val('ful');const uc=document.getElementById('usec'),r=await api('/shopping/orders',{method:'POST',body:{fulfilment:f,delivery_address:f==='delivery'?val('addr'):undefined,use_credit:!!(uc&&uc.checked),visitor_key:promoVisitor()}});
-BC.t=0;const cr=(r.credit||[])[0];if(r.orders.length===1&&cr&&cr.paid){toast('Paid with your wallet credit');location.hash='#/order/'+r.orders[0].id;return}const pm=await api('/payments/mode').catch(()=>({shopping:'provider_collects'}));
+add:async id=>{if(need())return;const c=await api('/shopping/cart');const q=((c.items.find(i=>i.product_id===id)||{}).quantity||0)+1;await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:q}});clearCheckoutRequestKey();promoTrack(id,'add_to_cart');toast('Added to cart');badge(true)},
+qty:async(id,el)=>{await api('/shopping/cart',{method:'PUT',body:{product_id:id,quantity:Number(el.dataset.q)}});clearCheckoutRequestKey();route()},
+order:async()=>{const f=val('ful'),address=f==='delivery'?val('addr'):undefined,uc=document.getElementById('usec'),useCredit=!!(uc&&uc.checked),visitorKey=promoVisitor(),fingerprint=JSON.stringify({fulfilment:f,delivery_address:address||null,use_credit:useCredit,visitor_key:visitorKey}),key=checkoutRequestKey(fingerprint),r=await api('/shopping/orders',{method:'POST',body:{fulfilment:f,delivery_address:address,use_credit:useCredit,visitor_key:visitorKey,checkout_key:key}});clearCheckoutRequestKey();
+BC.t=0;const credits=r.credit||[];if(r.credit_error){toast('Orders placed. Check payment status in your orders.');location.hash='#/orders';return}if(r.orders.length===1&&credits[0]&&credits[0].paid){toast('Paid with your wallet credit');location.hash='#/order/'+r.orders[0].id;return}if(r.orders.length>1&&credits.length===r.orders.length&&credits.every(x=>x.paid)){toast('All orders paid with wallet credit');location.hash='#/orders';return}const pm=await api('/payments/mode').catch(()=>({shopping:'provider_collects'}));
 if(pm.shopping==='jajigo_collects'&&r.orders.length===1){toast('Order placed. Opening Paystack…');try{await A.pay(r.orders[0].id);return}catch(e){toast('Order placed. Tap Pay now on the next page.')}}else toast(r.orders.length>1?'Orders placed. Open each one to pay.':'Order placed!');
 location.hash=r.orders.length>1?'#/orders':'#/order/'+r.orders[0].id},
 cancel:async id=>{if(!confirm('Cancel this order?'))return;await api('/shopping/orders/'+id+'/cancel',{method:'POST'});route()},
@@ -503,8 +563,8 @@ complete:async id=>{await api('/shopping/orders/'+id+'/complete',{method:'POST'}
 review:async id=>{const r=Number(prompt('Rating 1 to 5'));if(!r)return;await api('/shopping/orders/'+id+'/review',{method:'POST',body:{rating:r,comment:prompt('Comment (optional)')||undefined}});toast('Thanks for your review')},
 login:async()=>{const r=await api('/auth/login',{method:'POST',body:{email:val('le'),password:val('lp')}});sess(r)},
 signup:async()=>{const sit=document.getElementById('sit');await api('/auth/signup',{method:'POST',body:{email:val('se'),password:val('sp'),full_name:val('sn'),phone:val('sph'),id_type:sit?sit.value:undefined,id_number:sit?val('sid'):undefined}});const r=await api('/auth/login',{method:'POST',body:{email:val('se'),password:val('sp')}});sess(r)},
-out:()=>{S.t=null;S.u=null;localStorage.clear();location.hash='#/me';route()},
-reg:async()=>{await api('/businesses/register',{method:'POST',body:{marketplace:'shopping',name:val('bn'),description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,offers_delivery:document.getElementById('bdl').checked}});toast('Submitted for review');route()},
+out:()=>{S.t=null;S.u=null;localStorage.clear();resetBusinessContext();location.hash='#/me';route()},
+reg:async()=>{await api('/businesses/register',{method:'POST',body:{marketplace:'shopping',name:val('bn'),description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,offers_delivery:document.getElementById('bdl').checked}});S.addBusiness=false;toast('Submitted for review');route()},
 st:async(id,el)=>{const s=el.dataset.s,b={status:s};if(s==='delivered')b.code=prompt('Enter the customer\'s 6-digit delivery code');if(s==='rejected')b.reason=prompt('Reason for rejecting');if(s==='delivered'&&!b.code)return;if(s==='rejected'&&!b.reason)return;await api('/seller/orders/'+id+'/status',{method:'PATCH',body:b});route()},
 analyticsrange:(id)=>{S.analyticsDays=Number(id);route()},customerrange:(id)=>{S.customerDays=Number(id);route()},
 savepromo:async(id)=>{const el=document.getElementById('promo-'+id);if(!el)return;const raw=el.value.trim();if(raw===''){toast('Enter a discount percentage, or 0 to remove an offer');return}const pct=Number(raw);if(!Number.isInteger(pct)||pct<0||pct>90){toast('Use a whole number from 0 to 90');return}await api('/seller/promotions/'+id,{method:'PATCH',body:{discount_percent:pct}});toast(pct?'Product offer is now live':'Product offer removed');route()},
@@ -655,16 +715,17 @@ Object.assign(A,{dot:(id)=>{const t=document.getElementById('slt');if(t)t.scroll
 
 // ===== Payments (Paystack) =====
 const KL={earning_pending:'Payment received (pending)',earning_released:'Earnings released',commission:'Commission',refund:'Refund',withdrawal:'Withdrawal',adjustment:'Adjustment'};
-async function sellerWallet(){const w=await api('/wallet');
+async function sellerWallet(){const [w,bankData]=await Promise.all([api('/wallet'),api('/payments/banks').catch(()=>({banks:[]}))]);const banks=bankData.banks||[];
 return `<div class="statgrid"><div class="stat"><div class="sv">${naira(w.available_kobo)}</div><div class="sl">Available</div></div><div class="stat"><div class="sv">${naira(w.pending_kobo)}</div><div class="sl">Pending (until delivered)</div></div><div class="stat"><div class="sv">${naira(w.total_sales_kobo)}</div><div class="sl">Total sales</div></div><div class="stat"><div class="sv">${naira(w.commission_paid_kobo)}</div><div class="sl">Commission</div></div></div>
-${w.commission_owed_kobo?`<div class="card"><b>Commission you owe JajiGo: ${naira(w.commission_owed_kobo)}</b><div class="mut">From orders where you collected the payment yourself.</div></div>`:''}<div class="card" style="text-align:center"><div class="mut">Ready to withdraw (delivered orders)</div><div style="font-size:30px;font-weight:800;color:var(--g)">${naira(w.available_kobo)}</div>${w.available_kobo>=w.min_withdrawal_kobo?'<button class="btn sm" style="margin-top:8px" data-a="swopen">🏦 Withdraw to my bank</button>':`<div class="mut" style="margin-top:6px">Withdrawals start from ${naira(w.min_withdrawal_kobo)}. Earnings are released when the customer's order is delivered.</div>`}</div>
-<div id="wdform" class="card" style="display:none"><h2 class="sec" style="margin-top:0">🏦 Withdraw to my bank</h2>${fv('wda','Amount (naira)',w.available_kobo/100,'number')}<div class="field"><label>Bank</label><input id="wdb" list="banks" placeholder="e.g. GTBank"><datalist id="banks">${BANKS.map(b=>`<option value="${b}">`).join('')}</datalist></div>${fv('wdn','Account number (10 digits)','','tel')}${fv('wdm','Account name','')}<button class="btn" data-a="swsend">Request withdrawal</button><div class="mut" style="margin-top:8px">The money leaves your wallet now. Our team pays it into your bank account. If a request is rejected, the money comes back here.</div></div>
+${w.commission_owed_kobo?`<div class="card"><b>Commission you owe JajiGo: ${naira(w.commission_owed_kobo)}</b><div class="mut">From orders where you collected the payment yourself.</div></div>`:''}<div class="card" style="text-align:center"><div class="mut">Ready to withdraw (delivered orders)</div><div style="font-size:30px;font-weight:800;color:var(--g)">${naira(w.available_kobo)}</div>${w.available_kobo>=w.min_withdrawal_kobo?'<div class="mut" style="margin-top:8px">Bank withdrawals are temporarily paused while verified Paystack transfers are completed. Your available balance remains in your JajiGo wallet.</div>':`<div class="mut" style="margin-top:6px">Withdrawals start from ${naira(w.min_withdrawal_kobo)}. Earnings are released when the customer's order is delivered.</div>`}</div>
+<div id="wdform" class="card" style="display:none"><h2 class="sec" style="margin-top:0">🏦 Withdraw to my bank</h2>${fv('wda','Amount (naira)',w.available_kobo/100,'number')}<div class="field"><label>Bank</label><select id="wdb"><option value="">Choose your bank</option>${banks.map(b=>`<option value="${esc(b.code)}">${esc(b.name)}</option>`).join('')}</select></div>${fv('wdn','Account number (10 digits)','','tel')}${fv('wdm','Verified account name','')}<button class="btn sec" data-a="wdverify">Verify bank account</button><button class="btn" data-a="swsend">Request withdrawal</button><div class="mut" style="margin-top:8px">The amount is reserved when you request a withdrawal. Bank payouts are temporarily paused while verified Paystack transfers are being connected. Rejected requests return the amount to your wallet.</div></div>
 ${w.withdrawals.length?'<h2 class="sec">Withdrawals</h2>'+w.withdrawals.map(x=>`<div class="card row"><div class="g1"><b>${naira(x.amount_kobo)}</b><div class="mut">${esc(x.bank_name)} ${esc(x.account_number)} · ${new Date(x.created_at).toLocaleDateString()}</div>${x.admin_note?`<div class="mut">${esc(x.admin_note)}</div>`:''}</div>${pill(x.status)}</div>`).join(''):''}<h2 class="sec">History</h2>`+
 (w.transactions.length?w.transactions.map(t=>`<div class="card row"><div class="g1"><b>${esc(KL[t.kind]||t.kind)}</b><div class="mut">${esc(t.note||'')} · ${new Date(t.created_at).toLocaleDateString()}</div></div><b style="color:${t.amount_kobo<0?'var(--o)':'var(--g)'}">${t.amount_kobo<0?'-':'+'}${naira(Math.abs(t.amount_kobo))}</b></div>`).join(''):empty('💰','No earnings yet'))}
 Object.assign(V,{
 payverify:async ref=>{if(!S.t)return need()||'';try{const r=await api('/payments/verify/'+encodeURIComponent(ref));BC.t=0;
 if(r.status==='success')return `<div class="empty"><div class="ei">✅</div><b>Payment received</b><div class="mut" style="margin:6px 0 14px">${esc(r.note||'Thank you! The shop will now prepare your order.')}</div><a class="btn" href="#/order/${r.order_id}">View my order</a></div>`;
 if(r.status==='refunded')return `<div class="empty"><div class="ei">💰</div><b>Added to your JajiGo Wallet</b><div class="mut" style="margin:6px 0 14px">${esc(r.note||'')}</div><a class="btn" href="#/wallet">Open my wallet</a></div>`;
+if(r.status==='currency_mismatch')return `<div class="empty"><div class="ei">⚠️</div><b>Payment needs manual review</b><div class="mut" style="margin:6px 0 14px">${esc(r.note||'Your payment was received in an unsupported currency and has been flagged for review.')}</div><a class="btn" href="#/order/${r.order_id}">Back to my order</a></div>`;
 return `<div class="empty"><div class="ei">⏳</div><b>Payment not confirmed yet (${esc(r.status)})</b><div class="mut" style="margin:6px 0 14px">If money left your account, wait a minute and refresh. It updates by itself.</div><a class="btn" href="#/order/${r.order_id}">Back to my order</a></div>`}catch(e){return empty('⚠️',e.message)}},
 payments:async()=>{if(!S.t)return need()||'';const d=await api('/wallet/customer');
 return `<h2 class="sec" style="margin-top:2px">💳 My payments</h2><div class="statgrid"><div class="stat"><div class="sv">${naira(d.today_kobo)}</div><div class="sl">Spent today</div></div><div class="stat"><div class="sv">${naira(d.month_kobo)}</div><div class="sl">This month</div></div><div class="stat"><div class="sv">${naira(d.year_kobo)}</div><div class="sl">This year</div></div></div>`+
@@ -681,25 +742,61 @@ paysave:async()=>{await api('/admin/payment-settings',{method:'PUT',body:{mode:v
 // ===== JajiGo Wallet: refunds, credit at checkout, withdrawals =====
 const payPill=o=>o.payment_status==='paid'?'<span class="pill">✔ Paid</span>':o.payment_status==='refunded'?'<span class="pill amber">↩ Refunded</span>':'<span class="pill amber">Unpaid</span>';
 KL.credit_spent='Used on an order';KL.credit_restored='Credit returned';
-const BANKS=['Access Bank','GTBank','First Bank','UBA','Zenith Bank','Opay','PalmPay','Kuda','Moniepoint','Fidelity Bank','FCMB','Union Bank','Sterling Bank','Stanbic IBTC','Wema Bank','Polaris Bank','Ecobank','Keystone Bank','Jaiz Bank'];
 Object.assign(V,{
-wallet:async()=>{if(!S.t)return need()||'';const d=await api('/wallet/me'),min=d.min_withdrawal_kobo;
+wallet:async()=>{if(!S.t)return need()||'';const [d,bankData]=await Promise.all([api('/wallet/me'),api('/payments/banks').catch(()=>({banks:[]}))]);const banks=bankData.banks||[],min=d.min_withdrawal_kobo;
 return `<h2 class="sec" style="margin-top:2px">💰 JajiGo Wallet</h2>
 <div class="card" style="text-align:center;background:linear-gradient(135deg,#e7f4ee,#fff)"><div class="mut">Available balance</div><div style="font-size:34px;font-weight:800;color:var(--g)">${naira(d.available_kobo)}</div><div class="mut">Refunds land here. At checkout you can use it automatically.</div>
-<div class="row" style="justify-content:center;margin-top:10px;gap:8px"><a class="btn sm" href="#/home" style="display:inline-flex">🛍️ Shop with it</a>${d.available_kobo>=min?'<button class="btn sm sec" data-a="wdopen">🏦 Withdraw</button>':''}</div>${d.available_kobo>0&&d.available_kobo<min?`<div class="mut" style="margin-top:8px">Withdrawals start from ${naira(min)}.</div>`:''}</div>
-<div id="wdform" class="card" style="display:none"><h2 class="sec" style="margin-top:0">🏦 Withdraw to my bank</h2>${fv('wda','Amount (naira)',d.available_kobo/100,'number')}<div class="field"><label>Bank</label><input id="wdb" list="banks" placeholder="e.g. GTBank"><datalist id="banks">${BANKS.map(b=>`<option value="${b}">`).join('')}</datalist></div>${fv('wdn','Account number (10 digits)','','tel')}${fv('wdm','Account name','')}<button class="btn" data-a="wdsend">Request withdrawal</button><div class="mut" style="margin-top:8px">The money leaves your wallet now. Our team pays it into your bank account, usually within 24 hours. If a request is rejected, the money comes back here.</div></div>
+<div class="row" style="justify-content:center;margin-top:10px;gap:8px"><a class="btn sm" href="#/home" style="display:inline-flex">🛍️ Shop with it</a>${d.available_kobo>=min?'<span class="mut">Bank withdrawals are temporarily paused while verified Paystack transfers are completed. Your wallet balance remains available for purchases.</span>':''}</div>${d.available_kobo>0&&d.available_kobo<min?`<div class="mut" style="margin-top:8px">Withdrawals start from ${naira(min)}.</div>`:''}</div>
+<div id="wdform" class="card" style="display:none"><h2 class="sec" style="margin-top:0">🏦 Withdraw to my bank</h2>${fv('wda','Amount (naira)',d.available_kobo/100,'number')}<div class="field"><label>Bank</label><select id="wdb"><option value="">Choose your bank</option>${banks.map(b=>`<option value="${esc(b.code)}">${esc(b.name)}</option>`).join('')}</select></div>${fv('wdn','Account number (10 digits)','','tel')}${fv('wdm','Verified account name','')}<button class="btn sec" data-a="wdverify">Verify bank account</button><button class="btn" data-a="wdsend">Request withdrawal</button><div class="mut" style="margin-top:8px">The amount is reserved when you request a withdrawal. Bank payouts are temporarily paused while verified Paystack transfers are being connected. Rejected requests return the amount to your wallet.</div></div>
 ${d.withdrawals.length?'<h2 class="sec">Withdrawals</h2>'+d.withdrawals.map(w=>`<div class="card row"><div class="g1"><b>${naira(w.amount_kobo)}</b><div class="mut">${esc(w.bank_name)} ${esc(w.account_number)} · ${new Date(w.created_at).toLocaleDateString()}</div>${w.admin_note?`<div class="mut">${esc(w.admin_note)}</div>`:''}</div>${pill(w.status)}</div>`).join(''):''}
 <h2 class="sec">History</h2>`+(d.transactions.length?d.transactions.map(t=>`<div class="card row"><div class="g1"><b>${esc(KL[t.kind]||t.kind)}</b><div class="mut">${esc(t.note||'')} · ${new Date(t.created_at).toLocaleDateString()}</div></div><b style="color:${t.amount_kobo<0?'var(--o)':'var(--g)'}">${t.amount_kobo<0?'-':'+'}${naira(Math.abs(t.amount_kobo))}</b></div>`).join(''):empty('💰','No wallet activity yet'))},
-adminwd:async()=>{const d=await api('/admin/withdrawals');const l=d.withdrawals.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
-return `<h2 class="sec" style="margin-top:2px">🏦 Withdrawals</h2>`+(l.map(w=>{const u=(w.wallet_accounts&&w.wallet_accounts.profiles)||{},shop=w.wallet_accounts&&w.wallet_accounts.businesses;return `<div class="card"><div class="row"><b>${naira(w.amount_kobo)}</b>${pill(w.status)}</div><div>${shop?'🏪 '+esc(shop.name)+' · ':''}${esc(u.full_name||'')} · ${esc(u.phone||'')}</div><div class="mut">${esc(w.bank_name)} · ${esc(w.account_number)} · ${esc(w.account_name)}</div><div class="mut">${new Date(w.created_at).toLocaleString()}</div>${w.admin_note?`<div class="mut">Note: ${esc(w.admin_note)}</div>`:''}${w.status==='pending'?`<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="btn sm" data-a="wdpay" data-id="${w.id}">I paid it</button><button class="btn sm warn" data-a="wdrej" data-id="${w.id}">Reject</button></div>`:''}</div>`}).join('')||empty('🏦','No withdrawals yet'))}
+adminwd:async()=>{
+const d=await api('/admin/withdrawals');
+const l=d.withdrawals.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
+const rows=l.map(w=>{
+  const u=(w.wallet_accounts&&w.wallet_accounts.profiles)||{};
+  const shop=w.wallet_accounts&&w.wallet_accounts.businesses;
+  const ts=w.transfer_status||'not_started';
+  const inFlight=['pending','otp','received','unknown'].includes(ts);
+  let controls='';
+  if(['pending','approved'].includes(w.status)){
+    if(ts==='not_started') controls=d.payouts_enabled
+      ? '<button class="btn sm" data-a="wdstart" data-id="'+esc(w.id)+'">Start Paystack transfer</button>'
+      : '<span class="mut">New payouts are paused. No transfer has been started.</span>';
+    else if(ts==='otp') controls=d.payouts_enabled
+      ? '<input id="wdotp-'+esc(w.id)+'" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Paystack OTP" style="max-width:130px"><button class="btn sm" data-a="wdfinalize" data-id="'+esc(w.id)+'">Finalize OTP</button>'
+      : '<span class="mut">OTP finalization is paused. You can still verify the transfer status.</span><button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
+    else if(['pending','received','unknown'].includes(ts)) controls='<button class="btn sm" data-a="wdreconcile" data-id="'+esc(w.id)+'">Reconcile transfer</button>';
+    if(w.status==='pending'&&!inFlight) controls+='<button class="btn sm warn" data-a="wdrej" data-id="'+esc(w.id)+'">Reject</button>';
+    controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+controls+'</div>';
+  } else if(w.status==='paid'&&ts==='unknown') {
+    controls='<div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px">'+
+      '<input id="wdref-'+esc(w.id)+'" autocomplete="off" placeholder="Historical Paystack reference" style="min-width:190px;max-width:240px">'+
+      '<button class="btn sm" data-a="wdlegacyverify" data-id="'+esc(w.id)+'">Verify historical payout</button></div>';
+  }
+  return '<div class="card"><div class="row"><b>'+naira(w.amount_kobo)+'</b>'+pill(w.status)+'</div>'+
+    '<div>'+(shop?'🏪 '+esc(shop.name)+' · ':'')+esc(u.full_name||'')+' · '+esc(u.phone||'')+'</div>'+
+    '<div class="mut">'+esc(w.bank_name)+' · '+esc(w.account_number)+' · '+esc(w.account_name)+'</div>'+
+    '<div class="mut">Bank code: '+esc(w.bank_code||'missing')+' · Transfer: '+esc(ts)+'</div>'+
+    (w.transfer_reference?'<div class="mut">Reference: '+esc(w.transfer_reference)+'</div>':'')+
+    '<div class="mut">'+new Date(w.created_at).toLocaleString()+'</div>'+
+    (w.admin_note?'<div class="mut">Note: '+esc(w.admin_note)+'</div>':'')+controls+'</div>';
+});
+return '<h2 class="sec" style="margin-top:2px">🏦 Withdrawals</h2>'+(rows.join('')||empty('🏦','No withdrawals yet'));
+}
 });
 Object.assign(A,{
 usecredit:async(id,el)=>{const r=await api('/orders/'+id+'/credit',{method:'POST',body:{use:el.dataset.use==='1'}});if(r.paid)toast('Paid with your wallet credit');BC.t=0;route()},
 wdopen:()=>{const f=document.getElementById('wdform');f.style.display='block';f.scrollIntoView({behavior:'smooth'})},
-wdsend:async()=>{await api('/wallet/withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_name:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
+wdverify:async()=>{const bank_code=val('wdb'),account_number=val('wdn');if(!bank_code)return toast('Choose your bank first');if(!/^\d{10}$/.test(account_number))return toast('Enter a valid 10-digit account number');const r=await api('/payments/resolve-account',{method:'POST',body:{bank_code,account_number}});const name=document.getElementById('wdm');name.value=r.account_name;name.readOnly=true;toast('Verified: '+r.account_name)},
+wdsend:async()=>{await api('/wallet/withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_code:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
 swopen:()=>{const f=document.getElementById('wdform');f.style.display='block';f.scrollIntoView({behavior:'smooth'})},
-swsend:async()=>{await api('/wallet/seller-withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_name:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
-wdpay:async id=>{if(!confirm('Tap OK only AFTER you have sent this money to their bank account.'))return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'paid'}});route()},
+swsend:async()=>{await api('/wallet/seller-withdraw',{method:'POST',body:{amount_kobo:Math.round(Number(val('wda'))*100),bank_code:val('wdb'),account_number:val('wdn'),account_name:val('wdm')}});toast('Withdrawal requested');BC.t=0;route()},
+
+wdstart:async id=>{if(!confirm('Start a Paystack bank transfer for this withdrawal? Check the amount and beneficiary first.'))return;const r=await api('/admin/withdrawals/'+id+'/initiate-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdfinalize:async id=>{const field=document.getElementById('wdotp-'+id),otp=field?field.value.trim():'';if(!/^\d{4,8}$/.test(otp))return toast('Enter the Paystack OTP');if(!confirm('Finalize this bank transfer using the Paystack OTP?'))return;const r=await api('/admin/withdrawals/'+id+'/finalize-transfer',{method:'POST',body:{otp}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdreconcile:async id=>{const r=await api('/admin/withdrawals/'+id+'/reconcile-transfer',{method:'POST',body:{}});toast('Transfer status: '+(r.status||'updated'));route()},
+wdlegacyverify:async id=>{const field=document.getElementById('wdref-'+id),reference=field?field.value.trim():'';if(!reference)return toast('Enter the historical Paystack reference');if(!/^[A-Za-z0-9_-]{8,100}$/.test(reference))return toast('The Paystack reference format is invalid');const r=await api('/admin/withdrawals/'+id+'/reconcile-transfer',{method:'POST',body:{reference}});toast('Historical payout evidence: '+(r.status||'verified'));route()},
 wdrej:async id=>{const n=prompt('Reason for rejecting (the money returns to their wallet)');if(!n)return;await api('/admin/withdrawals/'+id,{method:'PATCH',body:{action:'reject',note:n}});route()}
 });
 
@@ -712,7 +809,7 @@ const fmtWhen=iso=>iso?new Date(iso).toLocaleString([],{weekday:'short',day:'num
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const minLocal=()=>new Date(Date.now()+3600000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
 const backL=(h,t)=>`<a href="${h}" class="mut" style="text-decoration:none;font-weight:700;color:var(--g2)">‹ ${t}</a>`;
-const regCard=types=>{const sv=S.reg==='svc';return `<div class="card"><h2 class="sec" style="margin-top:0">Start earning on JajiGo</h2><div class="mut" style="margin-bottom:8px">Choose one. An account can be only a shop owner or only a service provider.</div><div class="tabs2"><button class="chip ${sv?'':'on'}" data-a="regt" data-id="shop">🏪 Shop owner</button><button class="chip ${sv?'on':''}" data-a="regt" data-id="svc">🛠️ Service provider</button></div>
+const regCard=types=>{const sv=S.reg==='svc';return `<div class="card"><h2 class="sec" style="margin-top:0">Start earning on JajiGo</h2><div class="mut" style="margin-bottom:8px">Add a Shopping or Services business to your existing JajiGo account. You can manage multiple businesses here.</div><div class="tabs2"><button class="chip ${sv?'':'on'}" data-a="regt" data-id="shop">🏪 Shop owner</button><button class="chip ${sv?'on':''}" data-a="regt" data-id="svc">🛠️ Service provider</button></div>
 ${sv?`<div class="field"><label>Type of service</label><select id="bt">${types.map(x=>`<option value="${x.id}" data-other="${x.name==='Other'?1:0}">${esc(x.name)}</option>`).join('')}</select></div><div class="field" id="bctw" style="display:none"><label>Your kind of service</label><input id="bct" placeholder="e.g. Generator rewinding"></div>`:''}
 ${field('bn',sv?'Business name (or your name)':'Shop name')}<div class="field"><label>${sv?'What do you do?':'What do you sell?'}</label><textarea id="bd2"></textarea></div>${field('ba',sv?'Workshop or shop address (if any)':'Shop address')}${field('bp','Phone','','tel')}
 <div class="field"><label><input type="checkbox" id="bdl"> ${sv?'I can come to the customer\'s place':'I deliver orders'}</label>${sv?'<div class="mut">Providers who visit customers must give an ID number.</div>':''}</div><button class="btn" data-a="${sv?'regsvc':'reg'}">${sv?'Apply as a service provider':'Apply as a seller'}</button><div class="mut" style="margin-top:8px">An admin reviews every application before it goes live.</div></div>`};
@@ -754,15 +851,18 @@ ${['accepted','provider_on_the_way','in_progress','completed'].includes(b.status
 ${b.status==='completed'?`<div class="card" style="background:var(--g3)"><b>Pay the provider ${naira(b.final_price_kobo||0)}</b><div class="mut">Pay them directly (cash or transfer) for the job.</div></div>`:''}
 ${['rejected','cancelled'].includes(b.status)&&b.cancel_reason?`<div class="card"><div class="mut">Reason: ${esc(b.cancel_reason)}</div></div>`:''}
 ${['requested','quoted','accepted'].includes(b.status)?`<button class="btn warn" data-a="bkcancel" data-id="${b.id}">Cancel booking</button>`:''}${b.status==='completed'?`<a class="btn" href="#/rate/${b.id}" style="margin-top:8px">⭐ Rate this job</a>`:''}<a class="btn sec" href="#/cnew/b:${b.id}" style="margin-top:8px">🛟 Report a problem</a>`},
-provider:async()=>{const s=await api('/provider/summary');S.pid=s.provider.id;const c=s.counts,n=(c.requested||0)+(c.quoted||0);
+provider:async()=>{const pick=await businessPicker('services');if(pick)return pick;const s=await api('/provider/summary');S.pid=s.provider.id;const c=s.counts,n=(c.requested||0)+(c.quoted||0);
 const tabs=[['requests','Requests'+(n?' ('+n+')':'')],['jobs','Jobs'],['history','History'],['services','Services'],['hours','Hours'],['photos','Photos'],['reviews','Reviews'],['earn','Earnings']];
 return `<div class="card" style="background:linear-gradient(135deg,#2b8de0,#084f86);color:#fff;border:0"><div style="font-size:12px;opacity:.9">Service provider dashboard</div><div style="font-size:20px;font-weight:800">🛠️ ${esc(s.provider.name)}</div></div><a href="#/complaints" style="display:inline-block;margin-bottom:8px;color:var(--g);font-weight:700;text-decoration:none">🛟 Complaints about my business ›</a><div class="chips" style="margin-bottom:10px">${tabs.map(x=>`<button class="chip ${S.ptab===x[0]?'on':''}" style="flex:none" data-a="ptab" data-id="${x[0]}">${x[1]}</button>`).join('')}</div>`+await providerTab(S.ptab)},
-admincomm:async()=>{const d=await api('/admin/commissions-owed');return `<h2 class="sec" style="margin-top:2px">💼 Commission owed</h2><div class="mut" style="margin-bottom:8px">For shops and providers who collected the money themselves.</div>`+(d.owed.map(o=>`<div class="card"><div class="row"><b>${o.marketplace==='services'?'🛠️':'🏪'} ${esc(o.name)}</b><b style="color:var(--o)">${naira(o.owed_kobo)}</b></div><div class="mut">${o.jobs} job${o.jobs==1?'':'s'} · ${esc(o.phone||'')}</div><button class="btn sm" style="margin-top:8px" data-a="commclear" data-id="${o.business_id}">I received it. Mark cleared</button></div>`).join('')||empty('✅','Nothing owed'))}
+admincomm:async()=>{const d=await api('/admin/commissions-owed');return `<h2 class="sec" style="margin-top:2px">💼 Commission owed</h2><div class="mut" style="margin-bottom:8px">For shops and providers who collected the money themselves.</div><a class="btn sec" href="#/adminrecon" style="margin-bottom:10px">📊 Check pending wallet balances</a>`+(d.owed.map(o=>`<div class="card"><div class="row"><b>${o.marketplace==='services'?'🛠️':'🏪'} ${esc(o.name)}</b><b style="color:var(--o)">${naira(o.owed_kobo)}</b></div><div class="mut">${o.jobs} job${o.jobs==1?'':'s'} · ${esc(o.phone||'')}</div><button class="btn sm" style="margin-top:8px" data-a="commclear" data-id="${o.business_id}">I received it. Mark cleared</button></div>`).join('')||empty('✅','Nothing owed'))},
+ adminrecon:async()=>{const [p,a]=await Promise.all([api('/admin/wallet-reconciliation'),api('/admin/wallet-available-reconciliation')]),rows=p.mismatches||[],arows=a.mismatches||[];return `<h2 class="sec" style="margin-top:2px">📊 Wallet reconciliation</h2><div class="mut" style="margin-bottom:10px">Both reports are read-only. They compare wallet balances with the financial records that should support them. Neither report moves money.</div><a class="mut" href="#/admincomm">‹ Back to commissions</a><h3 class="sec">Pending business earnings</h3>`+(rows.length?rows.map(x=>{const variance=Number(x.variance_kobo||0);return `<div class="card"><div class="row"><b>${esc(x.business_name)}</b><span class="pill red">${esc(x.issue.replace(/_/g,' '))}</span></div><div class="mut">Actual pending: <b>${naira(x.actual_pending_kobo)}</b></div><div class="mut">Expected pending: <b>${naira(x.expected_pending_kobo)}</b></div><div class="mut">Variance: <b style="color:var(--o)">${variance<0?'-':'+'}${naira(Math.abs(variance))}</b></div><div class="mut" style="font-size:11px">Business ID: ${esc(x.business_id)}</div></div>`}).join(''):empty('✅','All pending business wallet balances match unsettled earnings.'))+`<h3 class="sec">Available balances · customer and business wallets</h3><div class="mut" style="margin-bottom:8px">Pending earnings are excluded. Ambiguous adjustments and unknown ledger entries are flagged for manual review.</div>`+(arows.length?arows.map(x=>{const variance=Number(x.variance_kobo||0);return `<div class="card"><div class="row"><b>${esc(x.business_name||'Customer wallet')}</b><span class="pill red">${esc(x.issue.replace(/_/g,' '))}</span></div><div class="mut">Available balance: <b>${naira(x.actual_available_kobo)}</b></div><div class="mut">Classified ledger total: <b>${naira(x.ledger_available_kobo)}</b></div><div class="mut">Variance: <b style="color:var(--o)">${variance<0?'-':'+'}${naira(Math.abs(variance))}</b></div><div class="mut">Unclassified entries: <b>${Number(x.unclassified_ledger_rows||0)}</b></div><div class="mut" style="font-size:11px">Wallet ID: ${esc(x.wallet_id)} · Owner ID: ${esc(x.owner_id)}</div></div>`}).join(''):empty('✅','All customer and business available balances match classified ledger entries.'))}
 });
 Object.assign(A,{
+bizselect:(id)=>{S.businessId=id;localStorage.setItem('j_business_id',id);GC.clear();route()},bizopen:(id,el)=>{S.businessId=id;localStorage.setItem('j_business_id',id);GC.clear();location.hash=el.dataset.marketplace==='shopping'?'#/seller':'#/provider';route()},
 stype:(id)=>{S.stype=id;route()},regt:(id)=>{S.reg=id;route()},
+regopen:()=>{S.addBusiness=true;S.reg='shop';route()},
 regsvc:async()=>{const sel=document.getElementById('bt'),opt=sel.options[sel.selectedIndex],other=opt.dataset.other==='1';if(other&&!val('bct')){toast('Please tell us your kind of service');return}
-await api('/businesses/register',{method:'POST',body:{marketplace:'services',name:val('bn'),business_type_id:Number(sel.value),custom_type:other?val('bct'):undefined,description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,on_site_service:document.getElementById('bdl').checked}});toast('Submitted for review');route()},
+await api('/businesses/register',{method:'POST',body:{marketplace:'services',name:val('bn'),business_type_id:Number(sel.value),custom_type:other?val('bct'):undefined,description:val('bd2')||undefined,address:val('ba')||undefined,phone:val('bp')||undefined,on_site_service:document.getElementById('bdl').checked}});S.addBusiness=false;toast('Submitted for review');route()},
 booksend:async(id,el)=>{const w=val('bwhen'),at=document.getElementById('bwhere').value==='1',q=el.dataset.q==='1';if(!q&&!w){toast('Please choose a date and time');return}
 const body={service_id:id,at_customer_location:at};if(w)body.scheduled_at=new Date(w).toISOString();if(at)body.location_text=val('bltxt');const n=val('bnote');if(n)body.problem_description=n;
 const r=await api('/services/bookings',{method:'POST',body});toast('Request sent');location.hash='#/booking/'+r.booking.id},
@@ -828,7 +928,7 @@ rate:async id=>{if(!S.t)return need()||'';const [bk,mr]=await Promise.all([api('
  return `${backL('#/booking/'+id,'Booking')}<div class="card" style="margin-top:8px"><h2 class="sec" style="margin-top:0">${r?'Edit your review':'Rate this job'}</h2><div class="mut">${esc((b.service_listings||{}).title)} · ${esc(b.provider.name)}</div><div id="sr_rating" style="margin:6px 0">${starRow('rating',S.sr.rating)}</div>
  ${Object.keys(SUBL).map(k=>`<div class="row"><span class="mut">${SUBL[k]}</span><span id="sr_${k}">${starRow(k,S.sr[k])}</span></div>`).join('')}
  <div class="field" style="margin-top:12px"><label>Your review</label><textarea id="src" placeholder="How was the job?">${esc(S.sr.comment)}</textarea></div><div class="field"><label>Photos of the work (up to 3)</label><input id="spi" type="file" accept="image/*" multiple></div><div id="srp">${sThumbs()}</div><button class="btn" data-a="srsend">${r?'Save changes':'Submit review'}</button></div>`},
-complaints:async()=>{if(!S.t)return need()||'';const biz=['seller','provider'].includes(S.u&&S.u.role);const d=await api('/complaints'+(S.cscope==='business'&&biz?'?scope=business':''));
+complaints:async()=>{if(!S.t)return need()||'';const me=await api('/me').catch(()=>null);const biz=!!(me&&Array.isArray(me.businesses)&&me.businesses.length);const d=await api('/complaints'+(S.cscope==='business'&&biz?'?scope=business':''));
  return `<h2 class="sec" style="margin-top:2px">🛟 Help &amp; complaints</h2>${biz?`<div class="tabs2"><button class="chip ${S.cscope==='mine'?'on':''}" data-a="cscope" data-id="mine">My complaints</button><button class="chip ${S.cscope==='business'?'on':''}" data-a="cscope" data-id="business">About my business</button></div>`:''}${S.cscope==='mine'||!biz?'<a class="btn" href="#/cnew" style="margin-bottom:10px">➕ Report a problem</a>':''}`+
  (d.complaints.length?d.complaints.map(c=>`<a href="#/complaint/${c.id}" class="card" style="display:block;color:inherit;text-decoration:none"><div class="row"><b>${esc(c.ref)}</b>${cpill(c.status)}</div><div class="mut">${esc(CATL[c.category]||c.category)} · ${esc(c.who)} · ${new Date(c.created_at).toLocaleDateString()}</div></a>`).join(''):empty('🛟','No complaints. If something went wrong with an order or booking, tell us.'))},
 cnew:async id=>{if(!S.t)return need()||'';const [o,b]=await Promise.all([api('/shopping/orders').catch(()=>({orders:[]})),api('/services/bookings').catch(()=>({bookings:[]}))]);S.cp={paths:[],prev:[]};
@@ -862,12 +962,13 @@ csend:async()=>{const ref=val('cref'),body={category:val('ccat'),description:val
 cmsg:async id=>{const b=val('cmsg');if(!b){toast('Write your message first');return}await api('/complaints/'+id+'/messages',{method:'POST',body:{body:b}});route()},
 cphoto:async id=>{const f=document.getElementById('cphoto').files[0];if(!f){toast('Choose a photo first');return}toast('Uploading…');const b=await compress(f,1400),s=await api('/complaints/upload-url',{method:'POST',body:{ext:'jpg'}}),fd=new FormData();fd.append('cacheControl','3600');fd.append('',b);const r=await fetch(s.signed_url,{method:'PUT',body:fd});if(!r.ok)throw new Error('Upload failed');await api('/complaints/'+id+'/photos',{method:'POST',body:{path:s.path}});toast('Photo added');route()},
 cstatus:async(id,el)=>{const s=el.dataset.s,b={status:s};if(s!=='under_review'){const q={waiting_info:'What do you need from the customer?',resolved:'How was it resolved? (the customer will see this)',rejected:'Why is it being closed? (the customer will see this)'}[s];b.note=prompt(q);if(!b.note)return}else{const n=prompt('Optional message to the customer');if(n)b.note=n}await api('/admin/complaints/'+id,{method:'PATCH',body:b});toast('Updated');route()},
-lookup:async()=>{const code=val('lkc');if(!code)return;const r=await api('/admin/lookup?code='+encodeURIComponent(code));const x=r.result;document.getElementById('lkr').innerHTML=`<div class="card" style="margin:10px 0 0;background:var(--g3)"><b>${esc(x.name)}</b> <span class="pill">${esc(x.public_id)}</span><div class="mut">${esc(x.kind)}${x.role?' · '+esc(x.role):''}${x.verification?' · '+esc(x.verification):''}</div><div>📞 ${esc(x.phone||'')}</div><div>✉️ ${esc(x.email||'')}</div>${x.owner?`<div class="mut">Owner: ${esc(x.owner)} (${esc(x.owner_id)})</div>`:''}${x.business?`<div class="mut">Business: ${esc(x.business.name)} · ${esc(x.business.public_id||'')}</div>`:''}</div>`}
+lookup:async()=>{const code=val('lkc');if(!code)return;const r=await api('/admin/lookup?code='+encodeURIComponent(code));const x=r.result;document.getElementById('lkr').innerHTML=`<div class="card" style="margin:10px 0 0;background:var(--g3)"><b>${esc(x.name)}</b> <span class="pill">${esc(x.public_id)}</span><div class="mut">${esc(x.kind)}${x.role?' · '+esc(x.role):''}${x.verification?' · '+esc(x.verification):''}</div><div>📞 ${esc(x.phone||'')}</div><div>✉️ ${esc(x.email||'')}</div>${x.owner?`<div class="mut">Owner: ${esc(x.owner)} (${esc(x.owner_id)})</div>`:''}${x.businesses&&x.businesses.length?`<div class="mut" style="margin-top:8px"><b>Businesses (${x.businesses.length})</b>${x.businesses.map(b=>`<div>${b.marketplace==='shopping'?'🏪':'🛠️'} ${esc(b.name)} · ${esc(b.marketplace)} · ${esc(b.verification)} · ${esc(b.public_id||'')}</div>`).join('')}</div>`:''}</div>`}
 });
 document.addEventListener('change',async e=>{const t=e.target;
  if(t.id==='spi'&&S.sr){try{for(const f of [...t.files]){if(S.sr.photos.length>=3){toast('Maximum 3 photos');break}toast('Uploading photo…');S.sr.photos.push(await rupload(f))}document.getElementById('srp').innerHTML=sThumbs();t.value=''}catch(x){toast(x.message)}}
  if(t.id==='cpi'){try{for(const f of [...t.files]){if(S.cp.paths.length>=4){toast('Maximum 4 photos');break}toast('Uploading photo…');const b=await compress(f,1400),s=await api('/complaints/upload-url',{method:'POST',body:{ext:'jpg'}}),fd=new FormData();fd.append('cacheControl','3600');fd.append('',b);const r=await fetch(s.signed_url,{method:'PUT',body:fd});if(!r.ok)throw new Error('Photo upload failed');S.cp.paths.push(s.path);S.cp.prev.push(URL.createObjectURL(b))}document.getElementById('cpp').innerHTML=cThumbs();t.value=''}catch(x){toast(x.message)}}});
-function sess(r){S.t=r.access_token;S.u=r.user;localStorage.setItem('t',S.t);localStorage.setItem('r',r.refresh_token);localStorage.setItem('u',JSON.stringify(r.user));location.hash='#/home';route()}
+function sess(r){const previousUserId=S.u&&S.u.id;S.t=r.access_token;S.u=r.user;if(previousUserId!==r.user.id)resetBusinessContext();localStorage.setItem('t',S.t);localStorage.setItem('r',r.refresh_token);localStorage.setItem('u',JSON.stringify(r.user));location.hash='#/home';route()}
+window.addEventListener('storage',e=>{if(!['t','u',null].includes(e.key))return;const nextToken=localStorage.getItem('t'),nextUser=JSON.parse(localStorage.getItem('u')||'null'),previousUserId=S.u&&S.u.id,nextUserId=nextUser&&nextUser.id;S.t=nextToken;S.u=nextUser;if(previousUserId!==nextUserId||!nextToken){resetBusinessContext();location.hash=nextToken?'#/home':'#/me';GC.clear();route()}});
 let BC={t:0};
 async function badge(force){const g=id=>document.getElementById(id),cb=g('bd'),fc=g('flc'),ob=g('flob'),fo=g('flo'),nb=g('nb');
 if(!S.t){fc.style.display='none';fo.style.display='none';if(nb)nb.style.display='none';return}
@@ -875,9 +976,17 @@ if(!force&&Date.now()-BC.t<20000){return}BC.t=Date.now();
 try{const c=await api('/shopping/cart');const n=c.items.reduce((s,i)=>s+i.quantity,0);cb.textContent=n;fc.style.display=n?'flex':'none'}catch(x){}
 try{const o=await api('/shopping/orders');const a=o.orders.filter(x=>!['completed','cancelled','rejected'].includes(x.status)).length;ob.textContent=a;fo.style.display=a?'flex':'none'}catch(x){}
 try{const n=await api('/notifications');BC.unread=n.unread;if(nb){nb.textContent=n.unread;nb.style.display=n.unread?'flex':'none'}}catch(x){}}
+async function businessPicker(marketplace){
+ const me=await api('/me'), list=(me.businesses||[]).filter(b=>b.marketplace===marketplace);
+ if(!list.length)return '<div class="card">No business found for this dashboard. Add one from your profile.</div>';
+ if(list.length===1){if(S.businessId!==list[0].id){S.businessId=list[0].id;localStorage.setItem('j_business_id',S.businessId)}return ''}
+ const selected=list.find(b=>b.id===S.businessId);
+ if(selected)return '';
+ return `<div class="card" style="margin-top:10px"><b>Choose a ${marketplace==='shopping'?'shop':'service business'}</b><div class="mut" style="margin:5px 0 10px">Select which business you want to manage. You can change this from your profile.</div>${list.map(b=>`<button class="btn sec" style="width:100%;margin-top:7px;text-align:left" data-a="bizselect" data-id="${esc(b.id)}">${esc(b.name)} · ${esc(b.verification||'pending')}</button>`).join('')}</div>`;
+}
 let RT=0;
 async function route(){clearInterval(SL.t);const tok=++RT;const[p,id]=location.hash.slice(2).split('/');const k=V[p]?p:'home';
-document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===({shop:'home',product:'home',morning:'home',order:'me',orders:'me',review:'me',seller:'me',admin:'me',reviewedit:'me',myreviews:'me',adminreviews:'me',adminmorning:'me',adminbanners:'me',notifications:'me',payverify:'me',payments:'me',adminpay:'me',wallet:'me',adminwd:'me',why:'home',complaints:'me',cnew:'me',complaint:'me',rate:'me',admincomplaints:'me',admincase:'me',adminsvcreviews:'me',services:'home',svc:'home',book:'home',verify:'me',admindocs:'me',bookings:'me',booking:'me',provider:'me',admincomm:'me'}[k]||k)));
+document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===({shop:'home',product:'home',morning:'home',order:'me',orders:'me',review:'me',seller:'me',admin:'me',reviewedit:'me',myreviews:'me',adminreviews:'me',adminmorning:'me',adminbanners:'me',notifications:'me',payverify:'me',payments:'me',adminpay:'me',wallet:'me',adminwd:'me',why:'home',complaints:'me',cnew:'me',complaint:'me',rate:'me',admincomplaints:'me',admincase:'me',adminsvcreviews:'me',services:'home',svc:'home',book:'home',verify:'me',admindocs:'me',bookings:'me',booking:'me',provider:'me',admincomm:'me',adminrecon:'me'}[k]||k)));
 const sp=setTimeout(()=>{if(tok===RT)app.innerHTML='<div class="spin"></div>'},350);
 try{const html=await V[k](id);clearTimeout(sp);if(tok!==RT)return;app.className=k==='home'?'home':(k==='provider'?'prov':'');app.innerHTML=html;trackPromoImpressions();const so=document.getElementById('rsort');if(so)so.value=S.rsort;fillRatings();fillSvcRatings();if(k==='home')startSlider();const nb2=document.getElementById('nb');if(nb2&&BC.unread){nb2.textContent=BC.unread;nb2.style.display='flex'}window.scrollTo(0,0)}
 catch(e){clearTimeout(sp);if(tok!==RT)return;app.className='';app.innerHTML=empty('⚠️',e.message)}badge(['cart','orders','order','notifications','me'].includes(k))}
