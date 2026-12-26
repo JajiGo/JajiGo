@@ -17,6 +17,9 @@ alter default privileges for role supabase_admin in schema public
   grant all on sequences to public, anon, authenticated;
 alter default privileges for role supabase_admin in schema public
   grant execute on functions to public, anon, authenticated;
+-- Reproduce PostgreSQL's global default PUBLIC EXECUTE grant explicitly.
+alter default privileges for role supabase_admin
+  grant execute on functions to public;
 
 -- Minimal RLS-helper fixtures so the ACL migration can assert the same
 -- caller grants as production without requiring production policy data.
