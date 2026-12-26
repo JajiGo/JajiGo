@@ -1,6 +1,70 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
 
+-- Production also creates public objects as supabase_admin. Seed permissive
+-- defaults for that owner so the migration test proves it removes them.
+do $supabase_admin_role_fixture$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'supabase_admin') then
+    create role supabase_admin nologin;
+  end if;
+end
+$supabase_admin_role_fixture$;
+
+alter default privileges for role supabase_admin in schema public
+  grant all on tables to public, anon, authenticated;
+alter default privileges for role supabase_admin in schema public
+  grant all on sequences to public, anon, authenticated;
+alter default privileges for role supabase_admin in schema public
+  grant execute on functions to public, anon, authenticated;
+-- Reproduce PostgreSQL's global default PUBLIC EXECUTE grant explicitly.
+alter default privileges for role supabase_admin
+  grant execute on functions to public;
+
+-- Minimal RLS-helper fixtures so the ACL migration can assert the same
+-- caller grants as production without requiring production policy data.
+create or replace function public.is_admin()
+returns boolean language sql stable security definer
+set search_path to 'public' as $fixture$
+  select false;
+$fixture$;
+
+create or replace function public.owns_business(b uuid)
+returns boolean language sql stable security definer
+set search_path to 'public' as $fixture$
+  select false;
+$fixture$;
+
+-- Policies are created against the legacy public helpers; the new migration
+-- must rewrite their expressions without changing their access behavior.
+insert into public.profiles(id,role) values
+ ('10000000-0000-0000-0000-000000000201','customer'),
+ ('10000000-0000-0000-0000-000000000202','admin'),
+ ('10000000-0000-0000-0000-000000000203','customer')
+on conflict (id) do update set role=excluded.role, is_active=true;
+
+insert into public.businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000201','10000000-0000-0000-0000-000000000201','shopping','RLS owner fixture'),
+ ('20000000-0000-0000-0000-000000000202','10000000-0000-0000-0000-000000000203','shopping','RLS other fixture')
+on conflict (id) do nothing;
+
+insert into public.products(id,business_id,name,price_kobo,is_available,is_approved) values
+ ('30000000-0000-0000-0000-000000000201','20000000-0000-0000-0000-000000000201','Owner private fixture',100,false,false),
+ ('30000000-0000-0000-0000-000000000202','20000000-0000-0000-0000-000000000202','Other private fixture',100,false,false)
+on conflict (id) do nothing;
+
+alter table public.profiles enable row level security;
+alter table public.products enable row level security;
+create policy test_admin_profiles on public.profiles
+  for select using (id = auth.uid() or is_admin());
+create policy test_qualified_admin_profiles on public.profiles
+  for select using (public.is_admin());
+create policy test_business_owner_products on public.products
+  for select using (owns_business(business_id) or is_admin());
+create policy test_qualified_business_owner_products on public.products
+  for select using (public.owns_business(business_id));
+
+
 -- The multi-business migration revokes the legacy withdrawal RPC. The base
 -- fixture does not need its implementation, but defines the old signature so
 -- the migration's privilege change is exercised as it is in production.
@@ -70,6 +134,7 @@ $first_migration_paid_guard$;
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261223120000_morning_rush_checkout_cap.sql
 \i migrations/20261216_atomic_shopping_checkout_credit.sql
+\i migrations/20261225_correct_credit_payment_audit_amounts.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
@@ -137,6 +202,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
+\i migrations/20261226100000_fix_settlement_after_underpayment_migration.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261222_classify_paystack_withdrawal_returns.sql
@@ -290,6 +356,18 @@ begin
   if (select count(*) from commission_records where order_id='61000000-0000-0000-0000-000000000001') <> 1 then
     raise exception 'fully wallet-paid order did not create commission record';
   end if;
+  if not exists (
+    select 1 from financial_audit_log
+    where action='payment_settled'
+      and entity='payment_records'
+      and entity_id=(select id::text from payment_records
+                     where order_id='61000000-0000-0000-0000-000000000001')
+      and details->>'cash'='0'
+      and details->>'credit'='5000'
+      and details->>'payment_channel'='jajigo_credit'
+  ) then
+    raise exception 'wallet-credit settlement audit did not separate external cash from wallet credit';
+  end if;
 end $credit_check$;
 
 -- Releasing a partial credit restores the balance atomically.
@@ -433,6 +511,88 @@ begin
   end if;
 end
 $settled_refund_guard$;
+
+-- A second initialized Paystack attempt must remain settleable after a paid order
+-- is cancelled; its later verified charge must be refunded and audited exactly once.
+insert into wallet_accounts(id,owner_id,business_id,pending_kobo,available_kobo)
+values ('50000000-0000-0000-0000-000000000003',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',4500,0)
+on conflict (owner_id,business_id) do update
+set pending_kobo=4500,available_kobo=0;
+
+insert into orders(id,customer_id,business_id,status,fulfilment,subtotal_kobo,total_kobo,payment_status)
+values ('60000000-0000-0000-0000-000000000006',
+        '10000000-0000-0000-0000-000000000001',
+        '20000000-0000-0000-0000-000000000002',
+        'accepted','pickup',5000,5000,'paid');
+
+do $paid_order_abandoned_attempt_late_payment$
+declare
+  abandoned_payment uuid;
+  settled_payment uuid;
+  wallet_before bigint;
+  result jsonb;
+begin
+  insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+  values ('PAID-CANCEL-ABANDONED-1','shopping','60000000-0000-0000-0000-000000000006',
+          '10000000-0000-0000-0000-000000000001',5000,'initialized','jajigo_collects')
+  returning id into abandoned_payment;
+
+  insert into payment_records(reference,marketplace,order_id,customer_id,amount_kobo,status,mode)
+  values ('PAID-CANCEL-SETTLED-2','shopping','60000000-0000-0000-0000-000000000006',
+          '10000000-0000-0000-0000-000000000001',5000,'success','jajigo_collects')
+  returning id into settled_payment;
+
+  insert into commission_records(id,business_id,payment_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided,order_id)
+  values ('70000000-0000-0000-0000-000000000006',
+          '20000000-0000-0000-0000-000000000002',settled_payment,5000,10,500,4500,
+          'jajigo_collects',false,false,'60000000-0000-0000-0000-000000000006');
+
+  select available_kobo into wallet_before from wallet_accounts
+  where id='50000000-0000-0000-0000-000000000002';
+
+  perform public.cancel_shopping_order_atomic(
+    '60000000-0000-0000-0000-000000000006',
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000002',
+    'accepted','cancelled','paid order cancellation with abandoned attempt'
+  );
+
+  if (select status from payment_records where id=abandoned_payment) <> 'initialized' then
+    raise exception 'cancellation incorrectly marked an uncharged attempt refunded';
+  end if;
+  if (select status from payment_records where id=settled_payment) <> 'refunded' then
+    raise exception 'cancellation did not close the actually settled payment';
+  end if;
+
+  result := public.settle_payment('PAID-CANCEL-ABANDONED-1',5000,'test','{"amount":5000}'::jsonb);
+  if result->>'status' <> 'refunded_to_wallet' then
+    raise exception 'late abandoned attempt was not refunded: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> wallet_before + 10000 then
+    raise exception 'cancellation refund plus late-attempt refund did not reconcile';
+  end if;
+  if (select count(*) from customer_refunds cr
+      where cr.payment_id=abandoned_payment and cr.order_id='60000000-0000-0000-0000-000000000006'
+        and cr.kind='late_payment' and cr.amount_kobo=5000) <> 1 then
+    raise exception 'late abandoned attempt did not create exactly one late_payment refund';
+  end if;
+  if (select count(*) from financial_audit_log
+      where action='payment_refunded_to_wallet' and entity='payment_records'
+        and entity_id=abandoned_payment::text) <> 1 then
+    raise exception 'late abandoned attempt did not create exactly one audit event';
+  end if;
+
+  result := public.settle_payment('PAID-CANCEL-ABANDONED-1',5000,'test','{"amount":5000}'::jsonb);
+  if result->>'status' <> 'already_settled' then
+    raise exception 'late abandoned attempt replay was not idempotent: %',result;
+  end if;
+  if (select available_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000002') <> wallet_before + 10000 then
+    raise exception 'late abandoned attempt replay duplicated the wallet refund';
+  end if;
+end
+$paid_order_abandoned_attempt_late_payment$;
 
 -- Cancellation must reverse pending earnings only from the business's current owner's wallet.
 -- A former owner's historical wallet for the same business must remain untouched.
@@ -1521,6 +1681,15 @@ begin
     null;
   end;
 
+  update profiles set is_active=false where id='10000000-0000-0000-0000-000000000099';
+  begin
+    perform * from public.get_pending_wallet_reconciliation('10000000-0000-0000-0000-000000000099');
+    raise exception 'inactive admin was allowed to run pending wallet reconciliation';
+  exception when insufficient_privilege then
+    null;
+  end;
+  update profiles set is_active=true where id='10000000-0000-0000-0000-000000000099';
+
   if (select pending_kobo from wallet_accounts where id='50000000-0000-0000-0000-000000000091') <> 7000 then
     raise exception 'read-only reconciliation modified a wallet balance';
   end if;
@@ -2148,3 +2317,350 @@ begin
   end if;
 end
 $late_payment_cancelled_order$;
+
+\i migrations/20261223210000_harden_financial_audit_log_privileges.sql
+
+-- The audit log is append-only: API roles receive no direct table or sequence
+-- privileges, while the server-side service role can only read and append.
+do $financial_audit_privileges$
+declare role_name text;
+begin
+  foreach role_name in array array['anon','authenticated'] loop
+    if has_table_privilege(role_name,'public.financial_audit_log','SELECT')
+       or has_table_privilege(role_name,'public.financial_audit_log','INSERT')
+       or has_table_privilege(role_name,'public.financial_audit_log','UPDATE')
+       or has_table_privilege(role_name,'public.financial_audit_log','DELETE')
+       or has_table_privilege(role_name,'public.financial_audit_log','TRUNCATE') then
+      raise exception 'API role % retains a financial audit table privilege', role_name;
+    end if;
+    if has_sequence_privilege(role_name,'public.financial_audit_log_id_seq','USAGE')
+       or has_sequence_privilege(role_name,'public.financial_audit_log_id_seq','SELECT') then
+      raise exception 'API role % retains financial audit sequence privileges', role_name;
+    end if;
+  end loop;
+
+  if not has_table_privilege('service_role','public.financial_audit_log','SELECT')
+     or not has_table_privilege('service_role','public.financial_audit_log','INSERT') then
+    raise exception 'service_role lost required audit read/append privileges';
+  end if;
+  if has_table_privilege('service_role','public.financial_audit_log','UPDATE')
+     or has_table_privilege('service_role','public.financial_audit_log','DELETE')
+     or has_table_privilege('service_role','public.financial_audit_log','TRUNCATE') then
+    raise exception 'service_role retains unnecessary audit mutation privileges';
+  end if;
+  if not has_sequence_privilege('service_role','public.financial_audit_log_id_seq','USAGE')
+     or has_sequence_privilege('service_role','public.financial_audit_log_id_seq','SELECT') then
+    raise exception 'service_role lost required audit sequence privileges';
+  end if;
+end
+$financial_audit_privileges$;
+
+-- Exercise the actual server-role path, including sequence-backed INSERT and SELECT.
+set role service_role;
+insert into public.financial_audit_log(action,entity,entity_id)
+values ('service_role_test','financial_audit_log','service-role-append-check');
+do $service_role_audit_access$
+begin
+  if not exists (
+    select 1 from public.financial_audit_log
+    where action='service_role_test' and entity_id='service-role-append-check'
+  ) then
+    raise exception 'service_role could not read its appended audit row';
+  end if;
+end
+$service_role_audit_access$;
+reset role;
+
+-- The row-level immutability trigger remains effective for the table owner.
+insert into public.financial_audit_log(action,entity,entity_id)
+values ('fixture_test','financial_audit_log','audit-immutable-check');
+do $financial_audit_immutable$
+begin
+  begin
+    update public.financial_audit_log
+      set details = '{"tampered":true}'::jsonb
+      where action='fixture_test';
+    raise exception 'audit UPDATE was not blocked';
+  exception when others then
+    if sqlerrm not like 'Table financial_audit_log is append-only' then raise; end if;
+  end;
+  begin
+    delete from public.financial_audit_log where action='fixture_test';
+    raise exception 'audit DELETE was not blocked';
+  exception when others then
+    if sqlerrm not like 'Table financial_audit_log is append-only' then raise; end if;
+  end;
+end
+$financial_audit_immutable$;
+
+\i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
+\i migrations/20261225110000_restrict_rls_helper_public_execution.sql
+\i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
+
+-- Prove the corrected defaults protect objects created AFTER the migration
+-- by the hosted Supabase object-owner role, not only objects that already exist.
+grant usage, create on schema public to supabase_admin;
+set role supabase_admin;
+create table public.future_default_acl_probe (id bigint);
+create sequence public.future_default_acl_probe_seq;
+create function public.future_default_acl_probe_fn()
+returns integer language sql as $future_acl_probe$ select 1 $future_acl_probe$;
+reset role;
+
+do $future_default_acl_assertions$
+begin
+  if has_table_privilege('anon','public.future_default_acl_probe','SELECT')
+     or has_table_privilege('anon','public.future_default_acl_probe','INSERT')
+     or has_table_privilege('anon','public.future_default_acl_probe','UPDATE')
+     or has_table_privilege('anon','public.future_default_acl_probe','DELETE')
+     or has_table_privilege('anon','public.future_default_acl_probe','TRUNCATE')
+     or has_table_privilege('anon','public.future_default_acl_probe','REFERENCES')
+     or has_table_privilege('anon','public.future_default_acl_probe','TRIGGER')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','SELECT')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','INSERT')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','UPDATE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','DELETE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','TRUNCATE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','REFERENCES')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','TRIGGER') then
+    raise exception 'new supabase_admin-owned table inherited API-role privileges';
+  end if;
+
+  if has_sequence_privilege('anon','public.future_default_acl_probe_seq','USAGE')
+     or has_sequence_privilege('anon','public.future_default_acl_probe_seq','SELECT')
+     or has_sequence_privilege('anon','public.future_default_acl_probe_seq','UPDATE')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','USAGE')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','SELECT')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','UPDATE') then
+    raise exception 'new supabase_admin-owned sequence inherited API-role privileges';
+  end if;
+
+  if has_function_privilege('anon','public.future_default_acl_probe_fn()','EXECUTE')
+     or has_function_privilege('authenticated','public.future_default_acl_probe_fn()','EXECUTE') then
+    raise exception 'new supabase_admin-owned function inherited API-role EXECUTE';
+  end if;
+end
+$future_default_acl_assertions$;
+
+drop function public.future_default_acl_probe_fn();
+drop sequence public.future_default_acl_probe_seq;
+drop table public.future_default_acl_probe;
+\i migrations/20261225110000_restrict_rls_helper_public_execution.sql
+\i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
+
+-- Private-schema helper migration must preserve the policy behavior while
+-- removing SECURITY DEFINER implementations from the exposed public schema.
+do $private_rls_helper_migration$
+declare
+  profile_policy text;
+  product_policy text;
+  public_is_admin_definer boolean;
+  public_owns_business_definer boolean;
+begin
+  select pg_get_expr(pol.polqual, pol.polrelid) into profile_policy
+  from pg_policy pol
+  join pg_class c on c.oid=pol.polrelid
+  where c.oid='public.profiles'::regclass and pol.polname='test_admin_profiles';
+  if not exists (
+    select 1 from pg_policy pol
+    join pg_class c on c.oid=pol.polrelid
+    where c.oid='public.profiles'::regclass
+      and pol.polname='test_qualified_admin_profiles'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.is_admin()%'
+  ) then
+    raise exception 'schema-qualified public helper policy was not rewritten to private helper';
+  end if;
+
+  select pg_get_expr(pol.polqual, pol.polrelid) into product_policy
+  from pg_policy pol
+  join pg_class c on c.oid=pol.polrelid
+  where c.oid='public.products'::regclass and pol.polname='test_business_owner_products';
+
+  if profile_policy not like '%private.is_admin()%' then
+    raise exception 'admin profile policy was not moved to private helper: %',profile_policy;
+  end if;
+  if not exists (
+    select 1 from pg_policy pol
+    join pg_class c on c.oid=pol.polrelid
+    where c.oid='public.products'::regclass
+      and pol.polname='test_qualified_business_owner_products'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.owns_business(business_id)%'
+  ) then
+    raise exception 'schema-qualified owns_business policy was not rewritten to private helper';
+  end if;
+  if product_policy not like '%private.owns_business(business_id)%'
+     or product_policy not like '%private.is_admin()%' then
+    raise exception 'business product policy was not moved to private helpers: %',product_policy;
+  end if;
+
+  select prosecdef into public_is_admin_definer
+  from pg_proc where oid='public.is_admin()'::regprocedure;
+  select prosecdef into public_owns_business_definer
+  from pg_proc where oid='public.owns_business(uuid)'::regprocedure;
+  if public_is_admin_definer or public_owns_business_definer then
+    raise exception 'public compatibility helpers must be SECURITY INVOKER';
+  end if;
+  if not has_schema_privilege('authenticated','private','USAGE')
+     or not has_function_privilege('authenticated','private.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','private.owns_business(uuid)','EXECUTE')
+     or has_schema_privilege('anon','private','USAGE')
+     or has_function_privilege('anon','private.is_admin()','EXECUTE')
+     or has_function_privilege('anon','private.owns_business(uuid)','EXECUTE')
+     or not has_schema_privilege('service_role','private','USAGE')
+     or not has_function_privilege('service_role','private.is_admin()','EXECUTE')
+     or not has_function_privilege('service_role','private.owns_business(uuid)','EXECUTE') then
+    raise exception 'private RLS helper schema/function grants are incorrect';
+  end if;
+end
+$private_rls_helper_migration$;
+
+grant select on public.profiles, public.products to authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000201',false);
+set role authenticated;
+do $private_rls_owner_behavior$
+begin
+  if (select count(*) from public.products where id in (
+      '30000000-0000-0000-0000-000000000201',
+      '30000000-0000-0000-0000-000000000202')) <> 1 then
+    raise exception 'business owner RLS access changed after private helper migration';
+  end if;
+  if (select count(*) from public.profiles where id in (
+      '10000000-0000-0000-0000-000000000201',
+      '10000000-0000-0000-0000-000000000202',
+      '10000000-0000-0000-0000-000000000203')) <> 1 then
+    raise exception 'own-profile RLS access changed after private helper migration';
+  end if;
+end
+$private_rls_owner_behavior$;
+reset role;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000202',false);
+set role authenticated;
+do $private_rls_admin_behavior$
+begin
+  if (select count(*) from public.products where id in (
+      '30000000-0000-0000-0000-000000000201',
+      '30000000-0000-0000-0000-000000000202')) <> 2 then
+    raise exception 'admin product RLS access changed after private helper migration';
+  end if;
+  if (select count(*) from public.profiles where id in (
+      '10000000-0000-0000-0000-000000000201',
+      '10000000-0000-0000-0000-000000000202',
+      '10000000-0000-0000-0000-000000000203')) <> 3 then
+    raise exception 'admin profile RLS access changed after private helper migration';
+  end if;
+end
+$private_rls_admin_behavior$;
+reset role;
+revoke select on public.profiles, public.products from authenticated;
+
+
+-- API roles must not have direct privileges on public-schema tables or
+-- sequences. The application server uses service_role for data access.
+do $public_schema_api_grants$
+declare
+  unexpected_tables bigint;
+  unexpected_sequences bigint;
+  unexpected_defaults bigint;
+  unexpected_function_defaults bigint;
+begin
+  select count(*) into unexpected_tables
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public'
+    and c.relkind in ('r','p','v','m','f')
+    and (
+      has_table_privilege('anon',c.oid,'SELECT')
+      or has_table_privilege('anon',c.oid,'INSERT')
+      or has_table_privilege('anon',c.oid,'UPDATE')
+      or has_table_privilege('anon',c.oid,'DELETE')
+      or has_table_privilege('anon',c.oid,'TRUNCATE')
+      or has_table_privilege('anon',c.oid,'REFERENCES')
+      or has_table_privilege('anon',c.oid,'TRIGGER')
+      or has_table_privilege('anon',c.oid,'MAINTAIN')
+      or has_table_privilege('authenticated',c.oid,'SELECT')
+      or has_table_privilege('authenticated',c.oid,'INSERT')
+      or has_table_privilege('authenticated',c.oid,'UPDATE')
+      or has_table_privilege('authenticated',c.oid,'DELETE')
+      or has_table_privilege('authenticated',c.oid,'TRUNCATE')
+      or has_table_privilege('authenticated',c.oid,'REFERENCES')
+      or has_table_privilege('authenticated',c.oid,'TRIGGER')
+      or has_table_privilege('authenticated',c.oid,'MAINTAIN')
+    );
+  if unexpected_tables <> 0 then
+    raise exception 'API roles retain direct privileges on % public-schema tables/views',unexpected_tables;
+  end if;
+
+  select count(*) into unexpected_sequences
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public' and c.relkind='S'
+    and (
+      has_sequence_privilege('anon',c.oid,'USAGE')
+      or has_sequence_privilege('anon',c.oid,'SELECT')
+      or has_sequence_privilege('anon',c.oid,'UPDATE')
+      or has_sequence_privilege('authenticated',c.oid,'USAGE')
+      or has_sequence_privilege('authenticated',c.oid,'SELECT')
+      or has_sequence_privilege('authenticated',c.oid,'UPDATE')
+    );
+  if unexpected_sequences <> 0 then
+    raise exception 'API roles retain direct privileges on % public-schema sequences',unexpected_sequences;
+  end if;
+
+  select count(*) into unexpected_defaults
+  from pg_default_acl d
+  join pg_namespace n on n.oid=d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) a
+  left join pg_roles grantee on grantee.oid=a.grantee
+  where n.nspname='public'
+    and d.defaclobjtype in ('r','S')
+    and (a.grantee=0 or grantee.rolname in ('anon','authenticated'));
+  if unexpected_defaults <> 0 then
+    raise exception 'public schema default ACL still grants API roles % table/sequence privileges',unexpected_defaults;
+  end if;
+
+  select count(*) into unexpected_function_defaults
+  from pg_default_acl d
+  join pg_namespace n on n.oid=d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) a
+  left join pg_roles grantee on grantee.oid=a.grantee
+  where n.nspname='public'
+    and d.defaclobjtype='f'
+    and (a.grantee=0 or grantee.rolname in ('anon','authenticated'));
+  if unexpected_function_defaults <> 0 then
+    raise exception 'public schema default ACL still grants API roles % function execute privileges',unexpected_function_defaults;
+  end if;
+
+  if has_function_privilege('anon','public.record_service_commission()','EXECUTE')
+     or has_function_privilege('authenticated','public.record_service_commission()','EXECUTE')
+     or has_function_privilege('anon','public.release_order_earnings()','EXECUTE')
+     or has_function_privilege('authenticated','public.release_order_earnings()','EXECUTE') then
+    raise exception 'trigger-only SECURITY DEFINER functions remain directly executable';
+  end if;
+
+  if has_function_privilege('anon','public.current_role_of_user()','EXECUTE')
+     or has_function_privilege('authenticated','public.current_role_of_user()','EXECUTE')
+     or not has_function_privilege('service_role','public.current_role_of_user()','EXECUTE') then
+    raise exception 'current_role_of_user must be service_role-only';
+  end if;
+
+  if has_function_privilege('anon','public.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','public.is_admin()','EXECUTE')
+     or not has_function_privilege('service_role','public.is_admin()','EXECUTE') then
+    raise exception 'is_admin must be callable by authenticated RLS policies and service_role only';
+  end if;
+
+  if has_function_privilege('anon','public.owns_business(uuid)','EXECUTE')
+     or not has_function_privilege('authenticated','public.owns_business(uuid)','EXECUTE')
+     or not has_function_privilege('service_role','public.owns_business(uuid)','EXECUTE') then
+    raise exception 'owns_business must be callable by authenticated RLS policies and service_role only';
+  end if;
+
+  if not has_table_privilege('service_role','public.wallet_accounts','SELECT')
+     or not has_table_privilege('service_role','public.wallet_accounts','INSERT')
+     or not has_table_privilege('service_role','public.wallet_accounts','UPDATE')
+     or not has_table_privilege('service_role','public.wallet_accounts','DELETE') then
+    raise exception 'service_role lost required wallet_accounts access';
+  end if;
+end
+$public_schema_api_grants$;

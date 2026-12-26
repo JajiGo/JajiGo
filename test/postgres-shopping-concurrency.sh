@@ -288,8 +288,8 @@ SQL
 echo 'POSTGRES MORNING RUSH TESTS PASSED: mixed-cart classification and concurrent daily-cap enforcement'
 
 # A cancellation racing a verified payment settlement must serialize on the order
-# row. If cancellation owns the lock first, the late settlement must observe the
-# refunded payment and must not mint seller earnings or a second customer refund.
+# row. This fixture represents the actual settled payment behind the paid order;
+# separate initialized attempts are covered by the late-payment refund test.
 psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
 insert into profiles(id) values
  ('10000000-0000-0000-0000-000000000120'),
@@ -322,7 +322,7 @@ insert into payment_records(reference,marketplace,order_id,customer_id,amount_ko
 values ('CANCEL-SETTLEMENT-RACE-120','shopping',
         '65000000-0000-0000-0000-000000000120',
         '10000000-0000-0000-0000-000000000120',
-        1000,'initialized','jajigo_collects')
+        1000,'success','jajigo_collects')
 on conflict (reference) do nothing;
 
 insert into commission_records(payment_id,order_id,business_id,gross_kobo,rate_percent,commission_kobo,net_kobo,mode,settled,voided)

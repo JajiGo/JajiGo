@@ -1,5 +1,13 @@
 -- Minimal PostgreSQL 17 integration schema for the Shopping checkout/refund migrations.
 create schema if not exists extensions;
+create schema if not exists auth;
+create or replace function auth.uid()
+returns uuid
+language sql
+stable
+as $auth_uid_fixture$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$auth_uid_fixture$;
 create extension if not exists pgcrypto with schema extensions;
 
 do $$ begin
@@ -9,7 +17,7 @@ do $$ begin
   create role authenticated nologin;
 exception when duplicate_object then null; end $$;
 do $$ begin
-  create role service_role nologin;
+  create role service_role nologin bypassrls;
 exception when duplicate_object then null; end $$;
 
 do $$ begin create type public.marketplace as enum ('shopping','services'); exception when duplicate_object then null; end $$;
@@ -194,13 +202,29 @@ create unique index one_refund_per_payment
   where payment_id is not null and kind <> 'order_cancelled';
 
 create table public.financial_audit_log (
-  id uuid primary key default gen_random_uuid(),
+  id bigserial primary key,
+  actor_id uuid,
   action text not null,
   entity text not null,
   entity_id text not null,
-  details jsonb
+  details jsonb,
+  created_at timestamptz default now()
 );
-alter table public.financial_audit_log add column actor_id uuid;
+
+create or replace function public.block_changes()
+returns trigger language plpgsql as $audit_immutable$
+begin
+  raise exception 'Table % is append-only', tg_table_name;
+end
+$audit_immutable$;
+
+create trigger audit_immutable
+before update or delete on public.financial_audit_log
+for each row execute function public.block_changes();
+
+alter table public.financial_audit_log enable row level security;
+create policy "admin audit" on public.financial_audit_log
+  for select using (false);
 
 create table public.notifications (
   id uuid primary key default gen_random_uuid(),
@@ -261,7 +285,6 @@ begin
   select * into pr from public.payment_records where id = p_payment;
   select * into o from public.orders where id = pr.order_id;
   select * into b from public.businesses where id = o.business_id;
-  if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   update public.orders set payment_status = 'paid', updated_at = now() where id = o.id;
   select coalesce((value #>> '{}')::numeric, 10) into rate from public.platform_settings where key = 'commission_percent_shopping';
   rate := coalesce(rate, 10);
@@ -288,6 +311,7 @@ returns jsonb language plpgsql as $fixture$
 declare o public.orders; pid uuid;
 begin
   select * into o from public.orders where id = p_order and customer_id = p_customer for update;
+  if o.total_kobo = 7777 then raise exception 'TEST_SETTLEMENT_FAILURE'; end if;
   if not found or o.payment_status <> 'unpaid' or o.credit_applied_kobo <> o.total_kobo then
     raise exception 'credit does not cover this order';
   end if;
@@ -350,3 +374,17 @@ begin
   end loop;
 end
 $unpolicyed_table_fixture$;
+
+-- Match Supabase's server-side service_role access across the complete fixture.
+-- API-role revocation migrations must never remove these backend grants.
+do $service_role_fixture_grants$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname='public' loop
+    execute format('grant all privileges on table public.%I to service_role',t);
+  end loop;
+  for t in select sequence_name from information_schema.sequences where sequence_schema='public' loop
+    execute format('grant all privileges on sequence public.%I to service_role',t);
+  end loop;
+end
+$service_role_fixture_grants$;
