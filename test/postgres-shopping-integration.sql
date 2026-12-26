@@ -271,6 +271,55 @@ $business_commission_summary$;
 
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
+
+-- Prove the corrected defaults protect objects created AFTER the migration
+-- by the hosted Supabase object-owner role, not only objects that already exist.
+grant usage, create on schema public to supabase_admin;
+set role supabase_admin;
+create table public.future_default_acl_probe (id bigint);
+create sequence public.future_default_acl_probe_seq;
+create function public.future_default_acl_probe_fn()
+returns integer language sql as $future_acl_probe$ select 1 $future_acl_probe$;
+reset role;
+
+do $future_default_acl_assertions$
+begin
+  if has_table_privilege('anon','public.future_default_acl_probe','SELECT')
+     or has_table_privilege('anon','public.future_default_acl_probe','INSERT')
+     or has_table_privilege('anon','public.future_default_acl_probe','UPDATE')
+     or has_table_privilege('anon','public.future_default_acl_probe','DELETE')
+     or has_table_privilege('anon','public.future_default_acl_probe','TRUNCATE')
+     or has_table_privilege('anon','public.future_default_acl_probe','REFERENCES')
+     or has_table_privilege('anon','public.future_default_acl_probe','TRIGGER')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','SELECT')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','INSERT')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','UPDATE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','DELETE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','TRUNCATE')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','REFERENCES')
+     or has_table_privilege('authenticated','public.future_default_acl_probe','TRIGGER') then
+    raise exception 'new supabase_admin-owned table inherited API-role privileges';
+  end if;
+
+  if has_sequence_privilege('anon','public.future_default_acl_probe_seq','USAGE')
+     or has_sequence_privilege('anon','public.future_default_acl_probe_seq','SELECT')
+     or has_sequence_privilege('anon','public.future_default_acl_probe_seq','UPDATE')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','USAGE')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','SELECT')
+     or has_sequence_privilege('authenticated','public.future_default_acl_probe_seq','UPDATE') then
+    raise exception 'new supabase_admin-owned sequence inherited API-role privileges';
+  end if;
+
+  if has_function_privilege('anon','public.future_default_acl_probe_fn()','EXECUTE')
+     or has_function_privilege('authenticated','public.future_default_acl_probe_fn()','EXECUTE') then
+    raise exception 'new supabase_admin-owned function inherited API-role EXECUTE';
+  end if;
+end
+$future_default_acl_assertions$;
+
+drop function public.future_default_acl_probe_fn();
+drop sequence public.future_default_acl_probe_seq;
+drop table public.future_default_acl_probe;
 \i migrations/20261225_correct_credit_payment_audit_amounts.sql
 \i migrations/20261225110000_restrict_rls_helper_public_execution.sql
 \i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
