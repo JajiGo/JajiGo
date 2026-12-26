@@ -25,7 +25,7 @@ test('all scheduled booking paths pass the service duration into slot validation
 });
 
 test('database exclusion conflicts become a retryable HTTP conflict and do not notify', () => {
-  assert.match(source, /error\?\.code === '23P01'.*?throw fail\(409/s);
+  assert.match(source, /error\?\.code === '23P01'.*?error\?\.code === '40P01'.*?throw fail\(409/s);
   const insertStart = source.indexOf("app.post('/api/services/bookings'");
   const notifyAt = source.indexOf('await notify(s.businesses.owner_id', insertStart);
   const conflictAt = source.indexOf("error?.code === '23P01'", insertStart);
