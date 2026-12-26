@@ -202,6 +202,7 @@ $approved_withdrawal_rejection$;
 \i migrations/20261217_verified_withdrawal_bank_details.sql
 \i migrations/20261218_pending_wallet_reconciliation_report.sql
 \i migrations/20261218_refund_underpaid_payments.sql
+\i migrations/20261226100000_fix_settlement_after_underpayment_migration.sql
 \i migrations/20261220_available_wallet_reconciliation_report.sql
 \i migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql
 \i migrations/20261222_classify_paystack_withdrawal_returns.sql

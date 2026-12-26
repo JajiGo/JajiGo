@@ -32,7 +32,7 @@ The connected production project is PostgreSQL 17.11 in `eu-west-1`. Its migrati
 
 ## Candidate branch migration inventory
 
-The current integration candidate contains 25 SQL files. The proposed 14-digit versions below are unique and ordered after the production ledger. They are planning identifiers only; they have not been installed in Supabase's migration ledger.
+The current integration candidate contains 26 SQL files. The proposed 14-digit versions below are unique and ordered after the production ledger. They are planning identifiers only; they have not been installed in Supabase's migration ledger.
 
 | Proposed version | Current source file |
 |---|---|
@@ -48,6 +48,7 @@ The current integration candidate contains 25 SQL files. The proposed 14-digit v
 | 20261217110000 | `migrations/20261217_verified_withdrawal_bank_details.sql` |
 | 20261218100000 | `migrations/20261218_pending_wallet_reconciliation_report.sql` |
 | 20261218110000 | `migrations/20261218_refund_underpaid_payments.sql` |
+| 20261226100000 | `migrations/20261226100000_fix_settlement_after_underpayment_migration.sql` |
 | 20261220100000 | `migrations/20261220_available_wallet_reconciliation_report.sql` |
 | 20261221190000 | `migrations/20261221190000_revoke_unpolicyed_table_api_grants.sql` |
 | 20261222100000 | `migrations/20261222_classify_paystack_withdrawal_returns.sql` |
@@ -65,7 +66,7 @@ The current integration candidate contains 25 SQL files. The proposed 14-digit v
 ## Required work before any production migration
 
 1. Recover the 19 historical SQL files from a trusted source (original repository history, verified backup, or release artifact). If they cannot be recovered, stop and prepare a documented baseline strategy with a full schema diff against a restored production backup.
-2. Review dependencies and ordering across all 25 candidate migrations. The table above is a proposed version map, not proof that every migration is independently safe or correctly ordered.
+2. Review dependencies and ordering across all 26 candidate migrations. The table above is a proposed version map, not proof that every migration is independently safe or correctly ordered.
 3. Create a standard `supabase/migrations/` layout only after the historical source and version mapping are reviewed. Preserve the live ledger exactly; never fake an applied version.
 4. Restore a production backup into an isolated database and rehearse the full ordered migration sequence there. Verify schema objects, RLS behavior, function ACLs, wallet/refund reconciliation, and Paystack state transitions.
 5. Verify the `private` schema is not included in Supabase Data API exposed schemas. The migration itself cannot configure that project-level API setting.
