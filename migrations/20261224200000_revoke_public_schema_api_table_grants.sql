@@ -20,6 +20,12 @@ alter default privileges in schema public
 alter default privileges in schema public
   revoke execute on functions from public, anon, authenticated;
 
+-- PostgreSQL grants EXECUTE on newly-created functions to PUBLIC by default.
+-- A schema-scoped default-privilege REVOKE cannot cancel that global default:
+-- per-schema ACLs are additive. Remove the global default for each owner too.
+alter default privileges
+  revoke execute on functions from public;
+
 -- Production has used both postgres and supabase_admin as public-schema
 -- object owners. Revoke their defaults when those roles exist; local test
 -- clusters intentionally do not need to create hosted Supabase roles.
@@ -29,12 +35,14 @@ begin
     execute 'alter default privileges for role postgres in schema public revoke all on tables from public, anon, authenticated';
     execute 'alter default privileges for role postgres in schema public revoke all on sequences from public, anon, authenticated';
     execute 'alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated';
+    execute 'alter default privileges for role postgres revoke execute on functions from public';
   end if;
 
   if exists (select 1 from pg_roles where rolname = 'supabase_admin') then
     execute 'alter default privileges for role supabase_admin in schema public revoke all on tables from public, anon, authenticated';
     execute 'alter default privileges for role supabase_admin in schema public revoke all on sequences from public, anon, authenticated';
     execute 'alter default privileges for role supabase_admin in schema public revoke execute on functions from public, anon, authenticated';
+    execute 'alter default privileges for role supabase_admin revoke execute on functions from public';
   end if;
 end
 $default_acl_hardening$;
