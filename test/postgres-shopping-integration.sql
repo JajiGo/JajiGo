@@ -1,6 +1,23 @@
 \set ON_ERROR_STOP on
 \i test/fixtures/postgres-shopping-schema.sql
 
+-- Production also creates public objects as supabase_admin. Seed permissive
+-- defaults for that owner so the migration test proves it removes them.
+do $supabase_admin_role_fixture$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'supabase_admin') then
+    create role supabase_admin nologin;
+  end if;
+end
+$supabase_admin_role_fixture$;
+
+alter default privileges for role supabase_admin in schema public
+  grant all on tables to public, anon, authenticated;
+alter default privileges for role supabase_admin in schema public
+  grant all on sequences to public, anon, authenticated;
+alter default privileges for role supabase_admin in schema public
+  grant execute on functions to public, anon, authenticated;
+
 -- Minimal RLS-helper fixtures so the ACL migration can assert the same
 -- caller grants as production without requiring production policy data.
 create or replace function public.is_admin()
