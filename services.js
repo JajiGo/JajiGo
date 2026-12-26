@@ -118,7 +118,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     if ((open || []).filter((x) => x.business_id === s.business_id).length >= 3) throw fail(400, 'You already have 3 open bookings with this provider.');
     const { data, error } = await db.from('service_bookings').insert({ customer_id: req.user.id, business_id: s.business_id, service_id: s.id, scheduled_at: b.scheduled_at || null,
       at_customer_location: b.at_customer_location, location_text: b.location_text || null, problem_description: b.problem_description || null }).select('id, status').single();
-    if (error?.code === '23P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
+    if (error?.code === '23P01' || error?.code === '40P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
     if (error) throw error;
     await notify(s.businesses.owner_id, s.quote_required ? 'New quote request' : 'New booking request', `${shortName(req.user.full_name)} wants: ${s.title}`, 'booking', '#/provider');
     res.status(201).json({ booking: data });
@@ -145,7 +145,7 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
   }
   const move = async (id, from, patch) => {
     const { data, error } = await db.from('service_bookings').update(patch).eq('id', id).eq('status', from).select('id').maybeSingle();
-    if (error?.code === '23P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
+    if (error?.code === '23P01' || error?.code === '40P01') throw fail(409, 'That appointment time has just been booked. Please choose another time.');
     if (error) throw fail(400, 'That step is not allowed right now.');
     if (!data) throw fail(409, 'This booking was just updated. Please refresh.');
   };
