@@ -70,6 +70,7 @@ $first_migration_paid_guard$;
 \i migrations/20261216_atomic_shopping_checkout.sql
 \i migrations/20261223120000_morning_rush_checkout_cap.sql
 \i migrations/20261216_atomic_shopping_checkout_credit.sql
+\i migrations/20261225_correct_credit_payment_audit_amounts.sql
 \i migrations/20261216_cancel_shopping_order_atomic.sql
 \i migrations/20261216_guard_paid_order_refund_reversal.sql
 \i migrations/20261216_harden_admin_withdrawal_decisions.sql
@@ -289,6 +290,18 @@ begin
   end if;
   if (select count(*) from commission_records where order_id='61000000-0000-0000-0000-000000000001') <> 1 then
     raise exception 'fully wallet-paid order did not create commission record';
+  end if;
+  if not exists (
+    select 1 from financial_audit_log
+    where action='payment_settled'
+      and entity='payment_records'
+      and entity_id=(select id::text from payment_records
+                     where order_id='61000000-0000-0000-0000-000000000001')
+      and details->>'cash'='0'
+      and details->>'credit'='5000'
+      and details->>'payment_channel'='jajigo_credit'
+  ) then
+    raise exception 'wallet-credit settlement audit did not separate external cash from wallet credit';
   end if;
 end $credit_check$;
 
