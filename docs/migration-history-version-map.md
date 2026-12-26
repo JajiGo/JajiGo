@@ -75,6 +75,6 @@ The current integration candidate contains 26 SQL files. The corrective settleme
 
 ## Current verification boundary
 
-- The candidate branch's latest push validation, GitHub Actions run `52009850831`, passed all 16 steps: dependency security checks, syntax, Node tests, PostgreSQL 17 migration integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
+- The candidate branch's latest push validation, GitHub Actions run `52010187813`, passed all 16 steps: dependency security checks, syntax, Node tests, PostgreSQL 17 migration integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
 - That CI run validates an isolated test database, not the production migration ledger or a restored production backup.
 - No production migrations, merges, deployments, payout activation, or live Paystack transfers have been performed.
