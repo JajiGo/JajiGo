@@ -5,6 +5,35 @@
 -- integration suite, whose fixtures and assertions are interleaved.
 \i test/fixtures/postgres-shopping-schema.sql
 
+-- Historical production baseline: these two SECURITY DEFINER helpers exist
+-- before the ACL-restriction migration. Model their actual policy semantics
+-- here; the following migrations must harden and relocate them safely.
+create function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, auth, public
+as $legacy_is_admin$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin' and is_active
+  );
+$legacy_is_admin$;
+
+create function public.owns_business(b uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, auth, public
+as $legacy_owns_business$
+  select exists (
+    select 1 from public.businesses
+    where id = b and owner_id = auth.uid()
+  );
+$legacy_owns_business$;
+
 -- The service-booking migration is part of the 26-file release set, while the
 -- shopping fixture intentionally omits service tables. Create only its base
 -- pre-migration shape here and seed one legacy booking for its backfill.
