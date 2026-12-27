@@ -50,30 +50,6 @@ create function public.request_withdrawal(
   select gen_random_uuid()
 $legacy_withdrawal$;
 
--- The security-hardening migrations assume these helpers already exist
--- in the historical production baseline. Model their signatures and basic
--- policy semantics here; the candidate migrations then harden/move them.
-create function public.current_role_of_user()
-returns text language sql stable security definer
-set search_path = public
-as $legacy_current_role$
-  select role from public.profiles where id = auth.uid()
-$legacy_current_role$;
-create function public.is_admin()
-returns boolean language sql stable security definer
-set search_path = public
-as $legacy_is_admin$
-  select exists (select 1 from public.profiles
-    where id = auth.uid() and role = 'admin' and is_active)
-$legacy_is_admin$;
-create function public.owns_business(uuid)
-returns boolean language sql stable security definer
-set search_path = public
-as $legacy_owns_business$
-  select exists (select 1 from public.businesses
-    where id = $1 and owner_id = auth.uid())
-$legacy_owns_business$;
-
 -- Simulate the two hosted object owners' pre-hardening default ACLs.
 do $owner_roles$
 begin
