@@ -75,6 +75,7 @@ The current integration candidate contains 26 SQL files. The corrective settleme
 
 ## Current verification boundary
 
-- The candidate branch's latest push validation, GitHub Actions run `52010187813`, passed all 16 steps: dependency security checks, syntax, Node tests, PostgreSQL 17 migration integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
-- That CI run validates an isolated test database, not the production migration ledger or a restored production backup.
+- The current integration candidate head `97eaa05e25c32ae6759bda9cc6604e9e8392a520` passed both its push run [52149490885](https://github.com/JajiGo/JajiGo/actions/runs/52149490885) and pull-request run [52149496032](https://github.com/JajiGo/JajiGo/actions/runs/52149496032). Both passed all 16 substantive checks, including dependency security checks, exact-order clean PostgreSQL 17 rehearsal of all 26 candidate migrations, syntax, Node tests, PostgreSQL integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
+- Those CI runs validate isolated test databases, not the production migration ledger or a restored production backup.
+- A read-only comparison of the candidate `apply_settlement()` replacement against the live production function confirmed that order status, commission calculation, provider pending-wallet credit, and commission-record insertion remain unchanged; the audit cash classification and payment-channel detail are the intended changes.
 - No production migrations, merges, deployments, payout activation, or live Paystack transfers have been performed.
