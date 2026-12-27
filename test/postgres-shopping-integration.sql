@@ -40,7 +40,8 @@ $fixture$;
 insert into public.profiles(id,role) values
  ('10000000-0000-0000-0000-000000000201','customer'),
  ('10000000-0000-0000-0000-000000000202','admin'),
- ('10000000-0000-0000-0000-000000000203','customer')
+ ('10000000-0000-0000-0000-000000000203','customer'),
+ ('10000000-0000-0000-0000-000000000204','customer')
 on conflict (id) do update set role=excluded.role, is_active=true;
 
 insert into public.businesses(id,owner_id,marketplace,name) values
@@ -2551,6 +2552,28 @@ begin
   end if;
 end
 $private_rls_admin_behavior$;
+reset role;
+
+-- A customer who owns neither fixture business must not inherit either
+-- business owner's visibility after the helpers move into private.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000204',false);
+set role authenticated;
+do $private_rls_non_owner_behavior$
+begin
+  if (select count(*) from public.products where id in (
+      '30000000-0000-0000-0000-000000000201',
+      '30000000-0000-0000-0000-000000000202')) <> 0 then
+    raise exception 'non-owner customer gained business product access after private helper migration';
+  end if;
+  if (select count(*) from public.profiles where id in (
+      '10000000-0000-0000-0000-000000000201',
+      '10000000-0000-0000-0000-000000000202',
+      '10000000-0000-0000-0000-000000000203',
+      '10000000-0000-0000-0000-000000000204')) <> 1 then
+    raise exception 'non-admin customer gained access to another profile after private helper migration';
+  end if;
+end
+$private_rls_non_owner_behavior$;
 reset role;
 revoke select on public.profiles, public.products from authenticated;
 
