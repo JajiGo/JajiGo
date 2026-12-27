@@ -64,6 +64,12 @@ create policy test_business_owner_products on public.products
   for select using (owns_business(business_id) or is_admin());
 create policy test_qualified_business_owner_products on public.products
   for select using (public.owns_business(business_id));
+create policy test_helper_name_text_is_literal on public.profiles
+  for select using (
+    id = auth.uid()
+    or is_admin()
+    or 'owns_business(business_id)' = 'owns_business(business_id)'
+  );
 
 
 -- The multi-business migration revokes the legacy withdrawal RPC. The base
@@ -2449,12 +2455,13 @@ drop table public.future_default_acl_probe;
 \i migrations/20261225110000_restrict_rls_helper_public_execution.sql
 \i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
 
--- Private-schema helper migration must preserve the policy behavior while
--- removing SECURITY DEFINER implementations from the exposed public schema.
+-- Private-schema helper migration keeps policy expressions on the public
+-- SECURITY INVOKER wrappers. This avoids unsafe text rewriting of deparsed SQL.
 do $private_rls_helper_migration$
 declare
   profile_policy text;
   product_policy text;
+  literal_policy text;
   public_is_admin_definer boolean;
   public_owns_business_definer boolean;
 begin
@@ -2462,36 +2469,27 @@ begin
   from pg_policy pol
   join pg_class c on c.oid=pol.polrelid
   where c.oid='public.profiles'::regclass and pol.polname='test_admin_profiles';
-  if not exists (
-    select 1 from pg_policy pol
-    join pg_class c on c.oid=pol.polrelid
-    where c.oid='public.profiles'::regclass
-      and pol.polname='test_qualified_admin_profiles'
-      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.is_admin()%'
-  ) then
-    raise exception 'schema-qualified public helper policy was not rewritten to private helper';
+  if profile_policy not like '%is_admin()%' or profile_policy like '%private.is_admin()%' then
+    raise exception 'admin policy must continue to call the public invoker wrapper: %',profile_policy;
   end if;
 
   select pg_get_expr(pol.polqual, pol.polrelid) into product_policy
   from pg_policy pol
   join pg_class c on c.oid=pol.polrelid
   where c.oid='public.products'::regclass and pol.polname='test_business_owner_products';
+  if product_policy not like '%owns_business(business_id)%'
+     or product_policy not like '%is_admin()%'
+     or product_policy like '%private.%' then
+    raise exception 'business policy must continue to call public invoker wrappers: %',product_policy;
+  end if;
 
-  if profile_policy not like '%private.is_admin()%' then
-    raise exception 'admin profile policy was not moved to private helper: %',profile_policy;
-  end if;
-  if not exists (
-    select 1 from pg_policy pol
-    join pg_class c on c.oid=pol.polrelid
-    where c.oid='public.products'::regclass
-      and pol.polname='test_qualified_business_owner_products'
-      and pg_get_expr(pol.polqual, pol.polrelid) like '%private.owns_business(business_id)%'
-  ) then
-    raise exception 'schema-qualified owns_business policy was not rewritten to private helper';
-  end if;
-  if product_policy not like '%private.owns_business(business_id)%'
-     or product_policy not like '%private.is_admin()%' then
-    raise exception 'business product policy was not moved to private helpers: %',product_policy;
+  select pg_get_expr(pol.polqual, pol.polrelid) into literal_policy
+  from pg_policy pol
+  join pg_class c on c.oid=pol.polrelid
+  where c.oid='public.profiles'::regclass and pol.polname='test_helper_name_text_is_literal';
+  if literal_policy not like '%owns_business(business_id)%'
+     or literal_policy not like '%is_admin()%' then
+    raise exception 'quoted helper-name text was unexpectedly altered: %',literal_policy;
   end if;
 
   select prosecdef into public_is_admin_definer
