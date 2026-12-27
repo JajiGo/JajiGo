@@ -6,11 +6,13 @@ on:
       - feature/multi-business-context
       - design/premium-luxury-home
       - 'fix/**'
+      - 'integration/**'
   pull_request:
     branches:
       - main
       - feature/multi-business-context
       - design/premium-luxury-home
+      - 'fix/**'
 
 jobs:
   test:
