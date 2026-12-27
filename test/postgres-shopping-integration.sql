@@ -2419,6 +2419,10 @@ $financial_audit_immutable$;
 
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
 
+-- CI's custom database owner owns public; grant the hosted owner the
+-- schema privileges it has in production before switching object ownership.
+grant usage, create on schema public to postgres;
+
 -- Verify objects created later by the postgres owner inherit no API grants.
 set role postgres;
 create table public.postgres_default_acl_probe (id bigint);
