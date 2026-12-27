@@ -36,6 +36,20 @@ insert into public.service_bookings(id,business_id,service_id,scheduled_at,statu
   '30000000-0000-0000-0000-000000000901',
   '2030-01-01 10:00:00+00','requested');
 
+-- The first candidate migration hardens two legacy withdrawal RPCs that
+-- are supplied by the historical production baseline (not by this candidate
+-- set). Stub their signatures here so the clean fixture models that baseline.
+create function public.request_seller_withdrawal(
+  uuid, bigint, text, text, text
+) returns uuid language sql as $legacy_seller_withdrawal$
+  select gen_random_uuid()
+$legacy_seller_withdrawal$;
+create function public.request_withdrawal(
+  uuid, bigint, text, text, text, text
+) returns uuid language sql as $legacy_withdrawal$
+  select gen_random_uuid()
+$legacy_withdrawal$;
+
 -- Simulate the two hosted object owners' pre-hardening default ACLs.
 do $owner_roles$
 begin
