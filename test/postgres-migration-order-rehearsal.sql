@@ -39,6 +39,12 @@ insert into public.service_bookings(id,business_id,service_id,scheduled_at,statu
 -- Simulate the two hosted object owners' pre-hardening default ACLs.
 do $owner_roles$
 begin
+  -- The CI container is initialized with jajigo as its bootstrap superuser,
+  -- not postgres. Create the hosted owner role so its default ACLs can be
+  -- rehearsed without changing the migration SQL.
+  if not exists (select 1 from pg_roles where rolname='postgres') then
+    create role postgres superuser nologin;
+  end if;
   if not exists (select 1 from pg_roles where rolname='supabase_admin') then
     create role supabase_admin nologin;
   end if;
