@@ -68,7 +68,7 @@ create policy test_helper_name_text_is_literal on public.profiles
   for select using (
     id = auth.uid()
     or is_admin()
-    or 'owns_business(business_id)' = 'owns_business(business_id)'
+    or 'owns_business(business_id)' = 'is_admin()'
   );
 
 
