@@ -21,6 +21,23 @@ alter default privileges for role supabase_admin in schema public
 alter default privileges for role supabase_admin
   grant execute on functions to public;
 
+-- Exercise future-object defaults for the hosted postgres migration owner.
+do $postgres_role_fixture$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'postgres') then
+    create role postgres nologin;
+  end if;
+end
+$postgres_role_fixture$;
+alter default privileges for role postgres in schema public
+  grant all on tables to public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant all on sequences to public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant execute on functions to public, anon, authenticated;
+alter default privileges for role postgres
+  grant execute on functions to public;
+
 -- Minimal RLS-helper fixtures so the ACL migration can assert the same
 -- caller grants as production without requiring production policy data.
 create or replace function public.is_admin()
@@ -2401,6 +2418,30 @@ end
 $financial_audit_immutable$;
 
 \i migrations/20261224200000_revoke_public_schema_api_table_grants.sql
+
+-- Verify objects created later by the postgres owner inherit no API grants.
+set role postgres;
+create table public.postgres_default_acl_probe (id bigint);
+create sequence public.postgres_default_acl_probe_seq;
+create function public.postgres_default_acl_probe_fn()
+returns integer language sql as $ select 1 $;
+reset role;
+do $postgres_future_object_acl_probe$
+begin
+  if has_table_privilege('anon','public.postgres_default_acl_probe','SELECT')
+     or has_table_privilege('authenticated','public.postgres_default_acl_probe','SELECT')
+     or has_sequence_privilege('anon','public.postgres_default_acl_probe_seq','USAGE')
+     or has_sequence_privilege('authenticated','public.postgres_default_acl_probe_seq','USAGE')
+     or has_function_privilege('anon','public.postgres_default_acl_probe_fn()','EXECUTE')
+     or has_function_privilege('authenticated','public.postgres_default_acl_probe_fn()','EXECUTE') then
+    raise exception 'postgres-owned future objects grant privileges to API roles';
+  end if;
+end
+$postgres_future_object_acl_probe$;
+drop function public.postgres_default_acl_probe_fn();
+drop sequence public.postgres_default_acl_probe_seq;
+drop table public.postgres_default_acl_probe;
+
 \i migrations/20261225110000_restrict_rls_helper_public_execution.sql
 \i migrations/20261225120000_move_rls_helpers_to_private_schema.sql
 
