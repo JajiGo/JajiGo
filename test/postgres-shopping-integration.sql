@@ -2428,7 +2428,7 @@ set role postgres;
 create table public.postgres_default_acl_probe (id bigint);
 create sequence public.postgres_default_acl_probe_seq;
 create function public.postgres_default_acl_probe_fn()
-returns integer language sql as $ select 1 $;
+returns integer language sql as $postgres_acl_probe$ select 1 $postgres_acl_probe$;
 reset role;
 do $postgres_future_object_acl_probe$
 begin
