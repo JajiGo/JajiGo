@@ -35,8 +35,8 @@ set search_path to 'public' as $fixture$
   select false;
 $fixture$;
 
--- Policies are created against the legacy public helpers; the new migration
--- must rewrite their expressions without changing their access behavior.
+-- Policies are created against the legacy public helpers; the migration must
+-- preserve their expressions and access behavior through invoker wrappers.
 insert into public.profiles(id,role) values
  ('10000000-0000-0000-0000-000000000201','customer'),
  ('10000000-0000-0000-0000-000000000202','admin'),
