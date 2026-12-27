@@ -5,7 +5,7 @@
 
 ## Migration history reference
 
-See [migration history and proposed version map](migration-history-version-map.md) for the exact 19-version production ledger and unique proposed identifiers for the 14 branch migrations. This is a planning manifest only; it does not authorize a production migration.
+See [migration history and proposed version map](migration-history-version-map.md) for the exact 19-version production ledger and unique proposed identifiers for the 26-file integration candidate. This is a planning manifest only; it does not authorize a production migration.
 
 ## Current verified position
 
