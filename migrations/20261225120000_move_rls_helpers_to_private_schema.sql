@@ -1,7 +1,7 @@
 -- Move privileged RLS checks into a non-exposed schema while keeping
 -- SECURITY INVOKER compatibility functions in public for existing RPC callers.
--- Policies are rewritten from catalog expressions so their predicates, roles,
--- command types, and permissive/restrictive modes remain unchanged.
+-- Existing policies keep calling public SECURITY INVOKER wrappers; no policy
+-- expression text is rewritten by this migration.
 begin;
 
 create schema if not exists private;
