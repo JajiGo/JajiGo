@@ -45,6 +45,16 @@ jobs:
       - name: Fail on high or critical dependency vulnerabilities
         run: npm audit --audit-level=high
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Rehearse all candidate migrations once in manifest order on a clean database
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: jajigo
+          PGPASSWORD: jajigo_test_only
+          PGDATABASE: jajigo_test
+        run: |
+          createdb jajigo_migration_order_test
+          PGDATABASE=jajigo_migration_order_test psql -v ON_ERROR_STOP=1 -f test/postgres-migration-order-rehearsal.sql
       - run: npm run check:syntax
       - run: npm test
       - name: Execute PostgreSQL 17 migration integration tests
