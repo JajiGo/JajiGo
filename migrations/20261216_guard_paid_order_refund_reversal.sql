@@ -90,11 +90,12 @@ begin
         new.customer_id, new.total_kobo, new.id, pid,
         'order_cancelled', coalesce(new.cancel_reason, 'Order cancelled')
       );
-      -- Also close initialized attempts. A provider verification may still
-      -- arrive after cancellation has credited the customer's internal wallet;
-      -- leaving the attempt initialized would let late settlement credit again.
+      -- Only the payment that actually settled is refunded here. Other
+      -- initialized Paystack attempts may still be charged later; keep them
+      -- settleable so settle_payment() can issue an idempotent late_payment
+      -- wallet refund and audit entry when their verified webhook arrives.
       update payment_records set status = 'refunded'
-      where order_id = new.id and status in ('initialized', 'success');
+      where order_id = new.id and status = 'success';
       update orders set payment_status = 'refunded' where id = new.id;
       insert into financial_audit_log (action, entity, entity_id, details)
       values (

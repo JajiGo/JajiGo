@@ -17,6 +17,9 @@ test('provider schedule route validates real dates and uses one atomic database 
   assert.match(route, /db\.rpc\('save_provider_schedule'/);
   assert.doesNotMatch(route, /provider_availability'\)\.upsert/);
   assert.doesNotMatch(route, /provider_days_off'\)\.upsert/);
+  assert.match(route, /p_days:\s*b\.days\.map\(\(day\)\s*=>\s*\(/);
+  assert.match(route, /start_time:\s*day\.start/);
+  assert.match(route, /end_time:\s*day\.end/);
 });
 
 test('provider schedule RPC replaces both tables in one transaction and is service-role only', () => {

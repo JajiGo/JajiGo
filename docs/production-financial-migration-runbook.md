@@ -1,8 +1,11 @@
+> **SUPERSEDED RELEASE SEQUENCE — DO NOT EXECUTE THE 14-FILE LIST BELOW.**  
+> This runbook predates the current 26-file integration candidate. Its numbered 14-file SQL sequence and deployment steps are historical context only, not an executable plan. The current candidate inventory is in [migration-history-version-map.md](migration-history-version-map.md), but that map is also planning-only. Before any production change, reconcile all 19 historical migrations, establish one reviewed 26-file order, restore a verified production backup into an isolated database, and rehearse that exact sequence there. No production migration, ledger edit, deployment, merge, or payout activation is authorized by this document.
+
 # Production financial migration and release runbook
 
 ## Migration history reference
 
-See [migration history and proposed version map](migration-history-version-map.md) for the exact 19-version production ledger and unique proposed identifiers for the 14 branch migrations. This is a planning manifest only; it does not authorize a production migration.
+See [migration history and proposed version map](migration-history-version-map.md) for the exact 19-version production ledger and unique proposed identifiers for the 26-file integration candidate. This is a planning manifest only; it does not authorize a production migration.
 
 ## Current verified position
 

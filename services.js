@@ -314,7 +314,12 @@ module.exports = function services({ app, db, requireAuth, requireRole, wrap, va
     const biz = await myBiz(req);
     const { error } = await db.rpc('save_provider_schedule', {
       p_business_id: biz.id,
-      p_days: b.days,
+      // The database RPC accepts start_time/end_time; the HTTP API uses start/end.
+      p_days: b.days.map((day) => ({
+        weekday: day.weekday,
+        start_time: day.start,
+        end_time: day.end
+      })),
       p_days_off: b.days_off
     });
     if (error) throw error;

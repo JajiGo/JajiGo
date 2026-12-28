@@ -21,7 +21,9 @@ as $function$
 begin
   if p_admin is null or not exists (
     select 1 from profiles p
-    where p.id = p_admin and p.role::text = 'admin'
+    where p.id = p_admin
+      and p.role::text = 'admin'
+      and coalesce(p.is_active, false)
   ) then
     raise exception using message = 'WALLET_RECONCILIATION_FORBIDDEN', errcode = '42501';
   end if;
