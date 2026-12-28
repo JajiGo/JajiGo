@@ -236,3 +236,65 @@ drop table public.ordered_postgres_acl_probe;
 drop function public.ordered_supabase_admin_acl_probe_fn();
 drop sequence public.ordered_supabase_admin_acl_probe_seq;
 drop table public.ordered_supabase_admin_acl_probe;
+
+-- Exercise the relocated helpers through actual RLS policy evaluation. The
+-- earlier ACL checks prove who may call the helpers; these checks prove the
+-- helpers still return the right answer for an authenticated JWT subject.
+insert into public.profiles(id, role) values
+ ('10000000-0000-0000-0000-000000000902','admin'),
+ ('10000000-0000-0000-0000-000000000903','customer'),
+ ('10000000-0000-0000-0000-000000000904','customer');
+insert into public.businesses(id,owner_id,marketplace,name) values
+ ('20000000-0000-0000-0000-000000000902',
+  '10000000-0000-0000-0000-000000000903','services','RLS owner business'),
+ ('20000000-0000-0000-0000-000000000903',
+  '10000000-0000-0000-0000-000000000904','services','Other owner business');
+
+create table public.rls_helper_probe (
+  business_id uuid primary key references public.businesses(id)
+);
+insert into public.rls_helper_probe(business_id) values
+ ('20000000-0000-0000-0000-000000000902'),
+ ('20000000-0000-0000-0000-000000000903');
+alter table public.rls_helper_probe enable row level security;
+grant select on public.rls_helper_probe to authenticated;
+create policy rls_helper_probe_policy on public.rls_helper_probe
+  for select to authenticated
+  using (public.is_admin() or public.owns_business(business_id));
+
+do $rls_helper_behavior_assertions$
+declare
+  visible_rows integer;
+begin
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claim.sub',
+    '10000000-0000-0000-0000-000000000903',true);
+  select count(*) into visible_rows from public.rls_helper_probe;
+  if visible_rows <> 1 then
+    raise exception 'owns_business helper RLS behavior failed: expected 1 row, got %', visible_rows;
+  end if;
+
+  perform set_config('request.jwt.claim.sub',
+    '10000000-0000-0000-0000-000000000904',true);
+  select count(*) into visible_rows from public.rls_helper_probe;
+  if visible_rows <> 1 then
+    raise exception 'second owner RLS isolation failed: expected 1 row, got %', visible_rows;
+  end if;
+
+  perform set_config('request.jwt.claim.sub',
+    '10000000-0000-0000-0000-000000000902',true);
+  select count(*) into visible_rows from public.rls_helper_probe;
+  if visible_rows <> 2 then
+    raise exception 'is_admin helper RLS behavior failed: expected 2 rows, got %', visible_rows;
+  end if;
+
+  perform set_config('request.jwt.claim.sub',
+    '10000000-0000-0000-0000-000000000901',true);
+  select count(*) into visible_rows from public.rls_helper_probe;
+  if visible_rows <> 0 then
+    raise exception 'ordinary customer RLS behavior failed: expected 0 rows, got %', visible_rows;
+  end if;
+  perform set_config('role','none',true);
+end
+$rls_helper_behavior_assertions$;
+drop table public.rls_helper_probe;
