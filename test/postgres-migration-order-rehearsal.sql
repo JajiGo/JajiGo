@@ -164,8 +164,29 @@ begin
   if has_function_privilege('anon','public.settle_payment(text,bigint,text,jsonb)','EXECUTE')
      or not has_function_privilege('service_role','public.settle_payment(text,bigint,text,jsonb)','EXECUTE')
      or has_schema_privilege('anon','private','USAGE')
-     or has_function_privilege('anon','private.is_admin()','EXECUTE') then
+     or has_function_privilege('anon','private.is_admin()','EXECUTE')
+     or not has_schema_privilege('authenticated','private','USAGE')
+     or not has_function_privilege('authenticated','private.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','private.owns_business(uuid)','EXECUTE')
+     or has_function_privilege('anon','public.is_admin()','EXECUTE')
+     or has_function_privilege('anon','public.owns_business(uuid)','EXECUTE')
+     or not has_function_privilege('authenticated','public.is_admin()','EXECUTE')
+     or not has_function_privilege('authenticated','public.owns_business(uuid)','EXECUTE') then
     raise exception 'ordered rehearsal has unsafe settlement/private-helper privileges';
+  end if;
+
+  -- Compatibility wrappers must remain SECURITY INVOKER; only their private
+  -- implementations are SECURITY DEFINER. This prevents public wrappers from
+  -- becoming a second privileged execution boundary.
+  if (select prosecdef from pg_proc
+      where oid='public.is_admin()'::regprocedure)
+     or (select prosecdef from pg_proc
+         where oid='public.owns_business(uuid)'::regprocedure)
+     or not (select prosecdef from pg_proc
+             where oid='private.is_admin()'::regprocedure)
+     or not (select prosecdef from pg_proc
+             where oid='private.owns_business(uuid)'::regprocedure) then
+    raise exception 'RLS helper wrapper/implementation security modes are incorrect';
   end if;
 end
 $ordered_rehearsal_assertions$;
