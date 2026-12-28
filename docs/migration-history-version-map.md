@@ -61,7 +61,6 @@ The current integration candidate contains 26 SQL files. The corrective settleme
 | 20261225100000 | `migrations/20261225_correct_credit_payment_audit_amounts.sql` |
 | 20261225110000 | `migrations/20261225110000_restrict_rls_helper_public_execution.sql` |
 | 20261225120000 | `migrations/20261225120000_move_rls_helpers_to_private_schema.sql` |
-
 | 20261226100000 | `migrations/20261226100000_fix_settlement_after_underpayment_migration.sql` |
 
 ## Required work before any production migration
@@ -75,7 +74,7 @@ The current integration candidate contains 26 SQL files. The corrective settleme
 
 ## Current verification boundary
 
-- The current integration candidate head `97eaa05e25c32ae6759bda9cc6604e9e8392a520` passed both its push run [52149490885](https://github.com/JajiGo/JajiGo/actions/runs/52149490885) and pull-request run [52149496032](https://github.com/JajiGo/JajiGo/actions/runs/52149496032). Both passed all 16 substantive checks, including dependency security checks, exact-order clean PostgreSQL 17 rehearsal of all 26 candidate migrations, syntax, Node tests, PostgreSQL integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
+- An earlier integration candidate head `97eaa05e25c32ae6759bda9cc6604e9e8392a520` passed both its push run [52149490885](https://github.com/JajiGo/JajiGo/actions/runs/52149490885) and pull-request run [52149496032](https://github.com/JajiGo/JajiGo/actions/runs/52149496032). The latest reviewed PR head `6808eb8e02a985edcc7d5a5db2a1d6861cac26a9` also passed both its push run [52384316843](https://github.com/JajiGo/JajiGo/actions/runs/52384316843) and pull-request run [52384324807](https://github.com/JajiGo/JajiGo/actions/runs/52384324807). Both latest-head runs passed all 16 substantive checks, including dependency security checks, exact-order clean PostgreSQL 17 rehearsal of all 26 candidate migrations, syntax, Node tests, PostgreSQL integration, service-booking overlap/concurrency, checkout concurrency, withdrawal/business-wallet isolation, and payment settlement/duplicate-refund concurrency.
 - Those CI runs validate isolated test databases, not the production migration ledger or a restored production backup.
 - A read-only comparison of the candidate `apply_settlement()` replacement against the live production function confirmed that order status, commission calculation, provider pending-wallet credit, and commission-record insertion remain unchanged; the audit cash classification and payment-channel detail are the intended changes.
 - No production migrations, merges, deployments, payout activation, or live Paystack transfers have been performed.
