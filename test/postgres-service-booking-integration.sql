@@ -165,6 +165,11 @@ begin
 end
 $service_commission_acl$;
 
+-- The minimal local fixture does not inherit Supabase's hosted service_role
+-- table grants. Recreate that backend access explicitly; the migration under
+-- test intentionally revokes table privileges only from public/anon/authenticated.
+grant all privileges on all tables in schema public to service_role;
+
 -- The service role cannot call the trigger function as an RPC, but a legitimate
 -- booking status update still invokes it through PostgreSQL's trigger system.
 set role service_role;
